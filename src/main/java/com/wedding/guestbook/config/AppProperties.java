@@ -10,7 +10,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record AppProperties(
 		Cors cors,
 		Device device,
+		Admin admin,
 		Generation generation) {
+
+	/** @param token 관리자 화면이 X-Admin-Token 헤더로 보내야 하는 값 (.env 의 ADMIN_TOKEN). 비어 있으면 관리자 API 를 막는다 */
+	public record Admin(String token) {
+	}
 
 	public record Cors(List<String> allowedOrigins) {
 	}

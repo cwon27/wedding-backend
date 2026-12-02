@@ -8,6 +8,7 @@ type: Log
 
 ## 2026-12-02
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) — 15장 추가: 예식 정보·웨딩 갤러리·관리자 API, 관리자 토큰 필터, V7 (상한 200).
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) — 만들기 순서를 예시 방명록과 같게: 사진 → 후보(한 장씩) → 고르며 이름·메시지 → 정원에서 입장 대기. V6, `choose` 에 이름·메시지, 만드는 중에도 후보 내려주기.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md), [Naming](conventions/naming.md) — 기본 캐릭터 제거 (API 3개, `CharacterPreset`, `PresetAssets`, 임시 그림, V5 로 `preset` 컬럼 삭제), 실패 후 다시 시도 2번 → 5번. 사용자 결정: 사진 없는 하객은 참여하지 않고, 실패하면 다시 시도로 해결.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) — 후처리를 64px 진짜 도트에서 192px 부드러운 축소로 변경 (칸 복원 `descalePixelArt` 제거), 마젠타 번짐 빼기 추가. 근거: 실제 신랑·신부 그림의 64px 결과가 AI 그림과 달라진다는 사용자 피드백, 하객 화면에서 128/192 비교.

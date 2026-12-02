@@ -3,10 +3,12 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-02T07:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-02T08:30:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
+  - { id: guestbook, resource: ../src/main/java/com/wedding/guestbook/guestbook/, title: 예식 정보 · 웨딩 갤러리 }
+  - { id: admin, resource: ../src/main/java/com/wedding/guestbook/admin/, title: 관리자 API · 토큰 필터 }
   - { id: device, resource: ../src/main/java/com/wedding/guestbook/device/, title: 기기 쿠키 }
   - { id: storage, resource: ../src/main/java/com/wedding/guestbook/storage/, title: 파일 저장 }
   - { id: config, resource: ../src/main/java/com/wedding/guestbook/config/, title: 설정 · CORS }
@@ -188,6 +190,7 @@ create table guest_character (
 - `V2__seed_guestbook.sql`: 방명록 데이터(문형준 ♥ 김채송, 2027-04-10 11:00 KST)
 - `V3__preset_characters_and_no_regeneration.sql`: `regen_count` 컬럼 삭제, `preset` 컬럼 추가 (기본 캐릭터, V5 에서 다시 삭제).
 - `V4__failure_reason_and_retry.sql`: `failure_reason`(실패 이유), `retry_count`(실패 후 다시 만들기 횟수) 추가.
+- `V7__wedding_info_gallery_and_200_guests.sql`: 하객 상한 200, 예식 정보 칸(장소·주소·교통·양가 계좌 jsonb), `gallery_photo` 표.
 - `V6__name_and_dialogue_after_choosing.sql`: 이름·메시지를 후보를 고를 때 받도록 바꿔서 `not null` 해제.
 - `V5__remove_preset_characters.sql`: 기본 캐릭터를 없애서 `preset` 컬럼 삭제. V3 을 고치지 않고 새 파일로 되돌렸다 (위 규칙).
   V1 의 `regen_count` 줄을 지우는 대신 새 파일을 만든 이유가 위 규칙이다.
@@ -701,3 +704,25 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 - 워커가 AI 호출 도중 서버가 꺼지면 그 작업은 어떻게 되는가? `stale-after` 를 1분으로 줄이면 어떤 문제가 생기는가? (8장 참고)
 - 하객 화면이 처음엔 전체를, 다음부터는 변경분만 받는 건 어떤 값 덕분인가?
 - `GenerationConfig` 에서 `default` 분기가 예외를 던지면 어떤 점이 좋은가?
+
+---
+
+## 15. 예식 정보, 웨딩 갤러리, 관리자 API (guestbook/, admin/)
+
+| API | 누가 | 하는 일 |
+|---|---|---|
+| `GET /api/guestbook` | 하객 화면 | 예식 정보: 이름, 일시, 장소·주소, 지하철·버스·주차, 양가 계좌 목록 |
+| `GET /api/gallery` | 하객 화면 | 웨딩 사진 목록 (최대 20장) |
+| `GET /api/admin/status` | 관리자 | 캐릭터 수 / 상한(200), 사진 수 / 상한(20) |
+| `GET`, `PUT /api/admin/guestbook` | 관리자 | 예식 정보 읽기 / 저장 |
+| `POST /api/admin/gallery` (multipart) | 관리자 | 사진 추가. 20장이 차면 409 `GALLERY_FULL` |
+| `DELETE /api/admin/gallery/{id}` | 관리자 | 사진 삭제 (파일도 지움) |
+
+- **계좌는 jsonb 한 칸**: 계좌 수가 정해져 있지 않아 `[{holder, bank, number}]` 목록을 `@JdbcTypeCode(SqlTypes.JSON)` 으로 저장한다.
+  표를 따로 만들 만큼 따로 조회할 일이 없다.
+- **관리자 보호 (`AdminTokenFilter`)**: 로그인 대신 `.env` 의 `ADMIN_TOKEN` 과 같은 값을 `X-Admin-Token` 헤더로 보내야 통과한다.
+  두 사람만 쓰는 화면이라 계정 관리 없이 비밀 값 하나로 충분하다.
+  - 서버에 값이 없으면 관리자 API 전체를 403 으로 막는다. 설정을 빠뜨린 채 배포해도 열린 채로 남지 않게.
+  - 비교는 `MessageDigest.isEqual` (입력과 상관없이 같은 시간): 응답 시간 차이로 한 글자씩 맞춰 보는 공격을 막는다.
+  - CORS 사전 요청(OPTIONS)에는 헤더가 없어서 검사하지 않는다.
+- 하객 상한은 V7 에서 200 으로 낮췄다. 늘리려면 새 마이그레이션으로 `max_characters` 를 바꾼다.
