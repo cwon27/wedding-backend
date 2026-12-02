@@ -16,12 +16,14 @@ import org.junit.jupiter.api.Test;
 
 class ImagePostProcessorTest {
 
+	private static final int SIZE = ImagePostProcessor.CHARACTER_SIZE;
 	private static final Color MAGENTA = new Color(0xFF00FF);
 	private static final Color OUTLINE = new Color(0x222222);
+	private static final Color PINK = new Color(0xFF69B4); // 핫핑크: 마젠타와의 거리 약 130
 
 	private final ImagePostProcessor processor = new ImagePostProcessor();
 
-	/** Gemini 결과처럼: 1024px 마젠타 배경 가운데에 외곽선 있는 캐릭터 (안쪽에 마젠타 비슷한 옷) */
+	/** Gemini 결과처럼: 1024px 마젠타 배경 가운데에 외곽선 있는 캐릭터 (안쪽에 분홍 옷) */
 	private static BufferedImage aiLikeImage() {
 		BufferedImage img = new BufferedImage(1024, 1024, BufferedImage.TYPE_INT_RGB);
 		Graphics2D g = img.createGraphics();
@@ -29,29 +31,144 @@ class ImagePostProcessorTest {
 		g.fillRect(0, 0, 1024, 1024);
 		g.setColor(OUTLINE);
 		g.fillRect(400, 200, 224, 640); // 외곽선 겸 몸통
-		g.setColor(new Color(0xF000F0)); // 배경과 거의 같은 색 옷 — 외곽선에 막혀 지워지면 안 된다
+		g.setColor(PINK); // 분홍 옷 — 마젠타 배경과 꽤 비슷하지만 남아야 한다
 		g.fillRect(420, 400, 184, 200);
 		g.dispose();
 		return img;
 	}
 
 	@Test
-	void 배경을_지우고_64px_캔버스_바닥_가운데에_놓는다() throws IOException {
+	void 배경을_지우고_캔버스_바닥_가운데에_꽉_차게_줄인다() throws IOException {
 		BufferedImage result = read(processor.candidate(png(aiLikeImage())));
 
-		assertThat(result.getWidth()).isEqualTo(64);
-		assertThat(result.getHeight()).isEqualTo(64);
+		assertThat(result.getWidth()).isEqualTo(SIZE);
+		assertThat(result.getHeight()).isEqualTo(SIZE);
 		assertThat(alpha(result, 0, 0)).as("모서리 배경은 투명").isZero();
-		assertThat(alpha(result, 32, 63)).as("발(맨 아래 가운데)은 캐릭터").isEqualTo(255);
-		assertThat(alpha(result, 32, 0)).as("세로가 꽉 차도록 축소").isEqualTo(255);
+		assertThat(alpha(result, SIZE / 2, SIZE - 1)).as("발(맨 아래 가운데)은 캐릭터").isEqualTo(255);
+		assertThat(alpha(result, SIZE / 2, 0)).as("세로가 꽉 차도록 축소").isEqualTo(255);
 	}
 
 	@Test
-	void 외곽선_안쪽의_배경과_비슷한_색은_남긴다() throws IOException {
+	void 휴대폰_화면_밀도에_맞게_192px_로_저장한다() throws IOException {
+		// 하객 화면은 캐릭터를 약 66px 로 그리고 화면 밀도가 3배라 실제로는 약 200픽셀이 보인다
 		BufferedImage result = read(processor.candidate(png(aiLikeImage())));
 
-		// 원본 (420~604, 400~600) 영역 → 64px 로 축소된 위치의 가운데
-		assertThat(alpha(result, 32, 30)).isEqualTo(255);
+		assertThat(result.getWidth()).isEqualTo(192);
+	}
+
+	/**
+	 * AI 그림을 그대로 작아진 모습으로: 일정 간격으로 한 픽셀씩 찍어 줄이면(최근접) 얇은 선이나 한 칸짜리 입이 사라진다.
+	 * 주변 픽셀을 섞어 줄이면 가는 무늬는 중간색으로 남는다.
+	 */
+	@Test
+	void 줄일_때_주변_픽셀을_섞어_부드럽게_줄인다() throws IOException {
+		BufferedImage img = new BufferedImage(1024, 1024, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = img.createGraphics();
+		g.setColor(MAGENTA);
+		g.fillRect(0, 0, 1024, 1024);
+		g.setColor(OUTLINE);
+		g.fillRect(256, 0, 512, 1024); // 세로로 꽉 찬 캐릭터
+		for (int y = 0; y < 1024; y += 4) { // 그 위에 2px 흰 줄무늬 (가는 무늬)
+			g.setColor(Color.WHITE);
+			g.fillRect(260, y, 504, 2);
+		}
+		g.dispose();
+
+		BufferedImage result = read(processor.candidate(png(img)));
+
+		int middle = result.getRGB(SIZE / 2, SIZE / 2) & 0xFF;
+		assertThat(middle).as("흰 줄과 어두운 바탕이 섞인 중간 밝기").isBetween(70, 200);
+	}
+
+	@Test
+	void 외곽선_안쪽의_분홍_옷은_남긴다() throws IOException {
+		BufferedImage result = read(processor.candidate(png(aiLikeImage())));
+
+		// 원본 옷 (420~604, 400~600) → 캔버스에서 위에서 약 47% 지점의 가운데
+		assertThat(alpha(result, SIZE / 2, SIZE * 30 / 64)).isEqualTo(255);
+	}
+
+	@Test
+	void 캐릭터_안에_갇힌_배경도_지운다() throws IOException {
+		// 팔과 몸 사이처럼 외곽선에 둘러싸여 테두리에서 번져 들어갈 수 없는 배경
+		BufferedImage img = new BufferedImage(1024, 1024, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = img.createGraphics();
+		g.setColor(MAGENTA);
+		g.fillRect(0, 0, 1024, 1024);
+		g.setColor(OUTLINE);
+		g.fillRect(400, 200, 224, 640);
+		g.setColor(new Color(0xF80AF5)); // AI 그림의 배경은 색이 살짝 흔들린다
+		g.fillRect(440, 400, 144, 200);
+		g.dispose();
+
+		BufferedImage result = read(processor.candidate(png(img)));
+
+		assertThat(alpha(result, SIZE / 2, SIZE * 30 / 64)).as("갇힌 배경은 투명").isZero();
+		assertThat(alpha(result, SIZE / 2, SIZE - 1)).as("캐릭터 아래쪽은 그대로").isEqualTo(255);
+	}
+
+	/**
+	 * 투명 픽셀의 색은 검정(0,0,0)이라, 그냥 섞어 줄이면 외곽에 검은 테두리가 생긴다.
+	 * 투명도를 곱한 상태(premultiplied)로 섞으면 투명 픽셀은 색에 영향을 주지 않는다.
+	 */
+	@Test
+	void 줄일_때_가장자리에_검은_테두리가_생기지_않는다() throws IOException {
+		BufferedImage img = new BufferedImage(1024, 1024, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = img.createGraphics();
+		g.setColor(MAGENTA);
+		g.fillRect(0, 0, 1024, 1024);
+		g.setColor(Color.WHITE); // 흰 캐릭터 (외곽선 없음)
+		g.fillOval(300, 100, 424, 860);
+		g.dispose();
+
+		BufferedImage result = read(processor.candidate(png(img)));
+
+		for (int y = 0; y < SIZE; y++) {
+			for (int x = 0; x < SIZE; x++) {
+				int argb = result.getRGB(x, y);
+				if (((argb >>> 24) & 0xFF) > 0) {
+					assertThat(argb & 0xFF).as("(%d, %d) 의 밝기", x, y).isGreaterThan(200);
+				}
+			}
+		}
+	}
+
+	/**
+	 * AI 는 캐릭터 가장자리를 배경 마젠타와 섞어 칠한다 (흰 베일 → 연보라, 검은 외곽선 → 보라).
+	 * 배경으로 지우기엔 마젠타와 멀어서 남는데, 그대로 두면 캐릭터 둘레에 보라색 테두리가 보인다.
+	 */
+	@Test
+	void 가장자리에_물든_마젠타_빛을_뺀다() throws IOException {
+		BufferedImage img = new BufferedImage(1024, 1024, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = img.createGraphics();
+		g.setColor(MAGENTA);
+		g.fillRect(0, 0, 1024, 1024);
+		g.setColor(new Color(244, 181, 246)); // 흰색과 마젠타가 섞인 가장자리 (실제 신부 베일에서 나온 색)
+		g.fillRect(296, 96, 432, 868);
+		g.setColor(Color.WHITE);
+		g.fillRect(300, 100, 424, 860);
+		g.setColor(PINK); // 가장자리에 닿아 있어도 진짜 분홍 옷은 그대로여야 한다
+		g.fillRect(300, 700, 424, 260);
+		g.dispose();
+
+		BufferedImage result = read(processor.candidate(png(img)));
+
+		for (int y = 0; y < SIZE; y++) {
+			for (int x = 0; x < SIZE; x++) {
+				int argb = result.getRGB(x, y);
+				int a = (argb >>> 24) & 0xFF;
+				int r = (argb >> 16) & 0xFF;
+				int gr = (argb >> 8) & 0xFF;
+				int b = argb & 0xFF;
+				if (a > 128) {
+					// 눈에 띄는 보라 (분홍 옷과 흰 가장자리가 줄이면서 섞인 옅은 중간색은 정상)
+					boolean magentaTint = Math.abs(r - b) < 40 && Math.min(r, b) - gr > 40;
+					assertThat(magentaTint).as("(%d, %d) 의 색 (%d, %d, %d)", x, y, r, gr, b).isFalse();
+				}
+			}
+		}
+		int pink = result.getRGB(SIZE / 2, SIZE - 3);
+		assertThat((pink >> 8) & 0xFF).as("분홍 옷의 초록 성분은 그대로 (약 0x69)").isBetween(0x50, 0x80);
 	}
 
 	@Test
@@ -59,13 +176,28 @@ class ImagePostProcessorTest {
 		BufferedImage small = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D g = small.createGraphics();
 		g.setColor(OUTLINE);
-		g.fillRect(20, 10, 20, 40); // 20x40 캐릭터, 배경 투명
+		g.fillRect(20, 10, 20, 40); // 20x40 캐릭터, 배경 투명 (가짜 생성기 같은 작은 그림)
 		g.dispose();
 
 		BufferedImage result = read(processor.candidate(png(small)));
 
-		assertThat(alpha(result, 32, 63)).isEqualTo(255);
-		assertThat(alpha(result, 32, 63 - 40)).as("높이 40 그대로, 그 위는 투명").isZero();
+		assertThat(alpha(result, SIZE / 2, SIZE - 1)).isEqualTo(255);
+		assertThat(alpha(result, SIZE / 2, SIZE - 1 - 40)).as("높이 40 그대로, 그 위는 투명").isZero();
+	}
+
+	@Test
+	void 작은_스프라이트시트는_도트가_흐려지지_않게_키운다() throws IOException {
+		BufferedImage sheet = new BufferedImage(256, 192, BufferedImage.TYPE_INT_ARGB);
+		sheet.setRGB(0, 0, 0xFF112233);
+		sheet.setRGB(1, 0, 0xFFAABBCC);
+
+		BufferedImage result = read(processor.spriteSheet(png(sheet)));
+
+		assertThat(result.getWidth()).isEqualTo(SIZE * ImagePostProcessor.SPRITE_COLUMNS);
+		assertThat(result.getHeight()).isEqualTo(SIZE * ImagePostProcessor.SPRITE_ROWS);
+		int scale = SIZE / 64;
+		assertThat(result.getRGB(scale - 1, 0)).as("첫 도트 색이 섞이지 않음").isEqualTo(0xFF112233);
+		assertThat(result.getRGB(scale, 0)).as("둘째 도트 색이 섞이지 않음").isEqualTo(0xFFAABBCC);
 	}
 
 	@Test
