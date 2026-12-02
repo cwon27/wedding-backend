@@ -34,6 +34,7 @@ public class GuestCharacter {
 
 	private String deviceId;
 
+	/** 후보를 고를 때 입력한다 (예시 방명록과 같은 순서). 그 전에는 null */
 	private String name;
 
 	private String dialogue;
@@ -67,13 +68,12 @@ public class GuestCharacter {
 	/** 폴링(since)의 기준. 상태가 바뀔 때마다 갱신된다 */
 	private OffsetDateTime updatedAt;
 
-	public static GuestCharacter create(Long guestbookId, String deviceId, String name, String dialogue) {
+	/** 사진으로 만들기 시작. 이름과 메시지는 후보를 고를 때 받는다 */
+	public static GuestCharacter create(Long guestbookId, String deviceId) {
 		GuestCharacter c = new GuestCharacter();
 		c.id = UUID.randomUUID();
 		c.guestbookId = guestbookId;
 		c.deviceId = deviceId;
-		c.name = name;
-		c.dialogue = dialogue;
 		c.status = CharacterStatus.PENDING_CANDIDATES;
 		return c;
 	}

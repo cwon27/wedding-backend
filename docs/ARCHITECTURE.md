@@ -3,9 +3,9 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-02T02:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-02T07:30:00Z }
 sources:
-  - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 · 기본 캐릭터 }
+  - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
   - { id: device, resource: ../src/main/java/com/wedding/guestbook/device/, title: 기기 쿠키 }
   - { id: storage, resource: ../src/main/java/com/wedding/guestbook/storage/, title: 파일 저장 }
@@ -44,10 +44,11 @@ sources:
 하객 입장에서 보면:
 
 1. 청첩장 링크를 열면 식장 배경이 나오고, 다른 하객들의 픽셀 캐릭터가 돌아다닌다.
-2. "캐릭터 만들기"에서 이름, 축하 메시지를 쓰고 **사진**을 올리거나 **기본 캐릭터(여자/남자)**를 고른다.
-   기본 캐릭터는 AI 를 거치지 않아 바로 정원에 입장한다.
-3. 사진이면 잠시 뒤 나를 닮은 후보 4개가 나온다 (다시 만들기는 없다).
-4. 하나를 고르면 걷기 애니메이션이 만들어지고, 정원에 입장해 말풍선으로 메시지를 보여 준다.
+2. "캐릭터 만들기"에서 **사진**을 올린다 (사진 없이는 만들 수 없다).
+3. 후보 칸 4개가 바로 뜨고, 나를 닮은 후보가 한 장씩 채워진다. 결과가 마음에 안 든다고 다시 뽑는 기능은 없다.
+4. 하나를 고르고 **이름과 축하 메시지**를 쓴다 (예시 방명록과 같은 순서).
+5. 창이 닫히고, 고른 캐릭터가 정원 단상 앞에 "입장 대기 중..." 으로 서 있다가 걷기 애니메이션이 준비되면 걸어 다닌다.
+   생성에 실패하면 "잠시 후 다시" 또는 "다른 사진으로 다시" 시도할 수 있다 (기기당 5번, 남은 횟수는 화면에 보여 주지 않는다).
 
 ```
 ┌─────────────── 휴대폰 브라우저 ───────────────┐
@@ -89,6 +90,7 @@ wedding-backend/
 │  ├─ application.yml  설정 파일
 │  └─ db/migration/    테이블 정의 SQL (Flyway)
 ├─ src/test/           테스트
+├─ tools/character-art/ 신랑·신부 그림 만들기: 프롬프트(README)와 형식 변환 도구
 ├─ docs/               이 문서
 ├─ .env                DB 비밀번호, API 키 (git 에 올라가지 않음)
 ├─ .env.example        .env 양식 (git 에 올라감)
@@ -165,7 +167,7 @@ public record AppProperties(Cors cors, Device device, Generation generation) { .
 | 테이블 | 담는 것 | 핵심 컬럼 |
 |---|---|---|
 | `guestbook` | 방명록 (부부 1쌍 = 1줄) | 신랑·신부 이름, 예식 일시, 상태(OPEN/READ_ONLY), 최대 캐릭터 수 |
-| `guest_character` | 하객 캐릭터 | 기기 ID, 이름, 메시지, 상태, 기본 캐릭터 종류(`preset`), 사진·이미지·스프라이트 경로 |
+| `guest_character` | 하객 캐릭터 | 기기 ID, 이름, 메시지, 상태, 실패 이유, 다시 시도 횟수, 사진·이미지·스프라이트 경로 |
 | `character_candidate` | 후보 이미지 | 어느 캐릭터의 몇 번째(slot)인지. `round` 는 다시 만들기가 없어져 항상 0 |
 | `generation_job` | 이미지 생성 대기열 | 작업 종류(CANDIDATES/SPRITE), 상태(QUEUED/RUNNING/DONE/FAILED), 시도 횟수 |
 
@@ -184,8 +186,10 @@ create table guest_character (
 테이블을 바꾸려면 기존 파일을 고치지 말고 `V3__...sql` 을 새로 추가한다 (실행된 파일을 고치면 Flyway 가 오류를 낸다).
 
 - `V2__seed_guestbook.sql`: 방명록 데이터(문형준 ♥ 김채송, 2027-04-10 11:00 KST)
-- `V3__preset_characters_and_no_regeneration.sql`: `regen_count` 컬럼 삭제, `preset` 컬럼 추가.
+- `V3__preset_characters_and_no_regeneration.sql`: `regen_count` 컬럼 삭제, `preset` 컬럼 추가 (기본 캐릭터, V5 에서 다시 삭제).
 - `V4__failure_reason_and_retry.sql`: `failure_reason`(실패 이유), `retry_count`(실패 후 다시 만들기 횟수) 추가.
+- `V6__name_and_dialogue_after_choosing.sql`: 이름·메시지를 후보를 고를 때 받도록 바꿔서 `not null` 해제.
+- `V5__remove_preset_characters.sql`: 기본 캐릭터를 없애서 `preset` 컬럼 삭제. V3 을 고치지 않고 새 파일로 되돌렸다 (위 규칙).
   V1 의 `regen_count` 줄을 지우는 대신 새 파일을 만든 이유가 위 규칙이다.
 - Supabase 의 "automatic RLS" 옵션이 public 스키마에 함수(`rls_auto_enable`)를 만들어 두어 Flyway 가 "비어 있지 않은 DB" 라며 멈췄다.
   `baseline-on-migrate: true` + `baseline-version: 0` 으로 "현재 상태를 버전 0 으로 보고 V1 부터 실행" 하게 했다.
@@ -202,7 +206,7 @@ public class GuestCharacter {
     @Id private UUID id;
     private String name;
     @Enumerated(EnumType.STRING) private CharacterStatus status;   // DB 에 "CHOOSING" 같은 문자열로 저장
-    @Enumerated(EnumType.STRING) private CharacterPreset preset;   // 컬럼 preset 에 "FEMALE" 같은 문자열. 사진으로 만들면 null
+    @Enumerated(EnumType.STRING) private FailureReason failureReason;   // 컬럼 failure_reason 에 "PHOTO_REJECTED" 같은 문자열
     ...
 }
 ```
@@ -228,10 +232,7 @@ PENDING_CANDIDATES ──(워커: 후보)──▶ CHOOSING ──(하객 선택
         │                                                        │
         └──── 사진 거절 / 재시도 3번 실패 ──▶ FAILED ◀─────────────┘
 
-FAILED ──(다시 만들기, 기기당 2번)──▶ PENDING_CANDIDATES 또는 PENDING_SPRITE (실패한 단계로 돌아감)
-FAILED ──(기본 캐릭터 고름)──────────▶ COMPLETE
-
-기본 캐릭터로 만들기: ────────────────▶ COMPLETE (바로)
+FAILED ──(다시 만들기, 기기당 5번)──▶ PENDING_CANDIDATES 또는 PENDING_SPRITE (실패한 단계로 돌아감)
 ```
 
 FAILED 에는 이유(`failure_reason`)가 붙는다. 하객 화면은 이 값으로 안내와 버튼을 고른다.
@@ -285,24 +286,10 @@ IP 차단(식장 와이파이를 같이 씀)이나 브라우저 지문(같은 �
 | API | 하는 일 |
 |---|---|
 | `GET /api/characters?since=...` | 정원에 보여줄 캐릭터 목록 (바뀐 것만) |
-| `POST /api/characters` (multipart) | 사진, 이름, 메시지 업로드 → 후보 생성 작업 등록 |
-| `POST /api/characters` (JSON) | 사진 없이 기본 캐릭터로 입장 (name, dialogue, preset) → 바로 COMPLETE |
-| `GET /api/characters/me` | 내 캐릭터 진행 상태 (대기 순번 포함) |
-| `GET /api/characters/presets` | 기본 캐릭터 목록 (id, 이름, 이미지 주소) |
-| `PUT /api/characters/me/preset` | AI 생성이 실패(FAILED)한 하객이 기본 캐릭터로 입장 |
-| `POST /api/characters/me/choose` | 후보 선택 → 걷기 시트 생성 작업 등록 |
-| `POST /api/characters/me/retry` (multipart, photo 선택) | 실패한 뒤 다시 만들기 (기기당 2번) |
-
-**같은 주소, 다른 본문**: 사진으로 만들기와 기본 캐릭터로 만들기는 둘 다 "캐릭터를 하나 만든다" 라서 같은 `POST /api/characters` 다.
-스프링은 요청의 `Content-Type` 을 보고 메서드를 고른다.
-
-```java
-@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)  // 사진 파일이 있는 폼 → create()
-@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)     // JSON → createWithPreset()
-```
-
-`/me/preset` 이 단수인 이유: 캐릭터 하나에 기본 캐릭터 값은 하나뿐이라 "내 캐릭터의 preset 을 이 값으로 정한다" 는 뜻이다.
-그래서 새로 만드는 `POST` 가 아니라 값을 정하는 `PUT` 을 쓴다.
+| `POST /api/characters` (multipart) | 사진만 업로드 → 후보 생성 작업 등록 (이름·메시지는 고를 때) |
+| `GET /api/characters/me` | 내 캐릭터 진행 상태 (대기 순번, 지금까지 만들어진 후보 포함) |
+| `POST /api/characters/me/choose` | 후보 선택 + 이름·메시지 (`candidateId`, `name`, `dialogue`) → 걷기 시트 생성 작업 등록 |
+| `POST /api/characters/me/retry` (multipart, photo 선택) | 실패한 뒤 다시 만들기 (기기당 5번) |
 
 ### since 커서 폴링
 
@@ -316,6 +303,17 @@ List<GuestCharacter> changed = since == null
 ```
 
 "같거나 큰"(`GreaterThanEqual`)을 쓰는 이유: 같은 시각에 두 캐릭터가 바뀌었을 때 하나를 놓치지 않기 위해서. 중복은 프론트가 id 로 덮어쓴다.
+
+### 만들기 순서: 사진 먼저, 이름·메시지는 고를 때
+
+예시 방명록과 같은 순서로 바꿨다: 사진 → 후보 → 고르면서 이름·메시지 입력.
+
+- 사진을 올린 순간에는 이름·메시지가 없다. `V6` 에서 `name`, `dialogue` 컬럼의 `not null` 을 풀었다.
+- 이름·메시지 검사(1~20자, 1~100자)는 `choose()` 맨 앞에서 한다. 잘못되면 조건부 UPDATE 전에 400 `INVALID_TEXT`.
+- 조건부 UPDATE 가 `imageKey`, `name`, `dialogue`, `status` 를 한 문장으로 바꾼다. 연타해도 한 번만 성공한다.
+- 정원(`GET /api/characters`)은 모든 상태를 내려주고, 프론트가 **이름이 있는(= 고른) 캐릭터만** 보여 준다.
+- `currentCandidates()` 는 만드는 중(`PENDING_CANDIDATES`)에도 지금까지 저장된 후보를 내려준다. 후보는 칸마다 따로 저장되므로
+  (아래 처리기 참고) 하객 화면이 2초마다 확인하며 칸을 한 장씩 채운다.
 
 ### 만들기: create()
 
@@ -332,30 +330,12 @@ return character;                                                  // AI 를 기
 같은 기기에서 거의 동시에 두 번 보내면 둘 다 "아직 없음" 검사를 통과할 수 있다.
 두 번째는 DB 의 unique 제약에 막혀 `DataIntegrityViolationException` 이 나고, 이를 "이미 만들었어요" 로 바꾼다 (코드 검사 + DB 제약의 이중 방어).
 
-### 기본 캐릭터: CharacterPreset
-
-AI 를 거치지 않는 대안이다. 사진을 올리기 싫은 하객, 그리고 **AI 생성이 실패한 하객**이 이걸로 입장한다.
-
-```java
-public enum CharacterPreset {
-    FEMALE("여자"), MALE("남자");
-    public String imageKey()  { return "presets/%s/character.png".formatted(id()); }   // 64x64 정지 이미지
-    public String spriteKey() { return "presets/%s/sprite.png".formatted(id()); }      // 4x3 걷기 시트
-}
-```
-
-- 그림 파일은 `src/main/resources/presets/` 에 들어 있고, `PresetAssets` 가 서버 시작 시(`ApplicationReadyEvent`) 저장소에 올린다.
-  그래서 기본 캐릭터도 하객 캐릭터와 똑같이 `/files/presets/...` 주소로 내려간다.
-- 지금 그림은 `tools/presets/make_placeholder_presets.py` 가 그린 임시 도트다. 같은 이름·크기의 PNG 로 덮어쓰면 교체된다.
-- `GuestCharacter.createWithPreset(...)` 은 만들자마자 `COMPLETE` 다. 대기열 작업을 만들지 않는다.
-- `replaceFailedWithPreset` 은 `FAILED` 일 때만 허용한다 (아니면 409 `NOT_FAILED`). 이름과 메시지는 처음 입력한 그대로 둔다.
-
 ### 후보 선택: 조건부 UPDATE
 
 ```java
 @Query("""
     update GuestCharacter c
-    set c.imageKey = :imageKey, c.status = :to, c.updatedAt = :now
+    set c.imageKey = :imageKey, c.name = :name, c.dialogue = :dialogue, c.status = :to, c.updatedAt = :now
     where c.id = :id and c.status = :from
     """)
 int choose(...);   // 반환값 = 실제로 바뀐 줄 수. 0 이면 거절 (409 NOT_CHOOSING)
@@ -379,7 +359,7 @@ WHERE 가 맞지 않아 0 줄이 바뀌고, 작업은 하나만 생긴다.
 ### 실패 후 다시 만들기: retry()
 
 ```java
-if (character.retriesLeft() == 0) throw conflict("NO_RETRIES_LEFT", ...);           // 기기당 2번
+if (character.retriesLeft() == 0) throw conflict("NO_RETRIES_LEFT", ...);           // 기기당 5번
 boolean spriteStage = character.getImageKey() != null;                              // 후보를 이미 골랐나
 if (!spriteStage && !newPhoto && character.getPhotoKey() == null)
     throw badRequest("PHOTO_REQUIRED", ...);                                        // 거절된 사진은 지워져 있다
@@ -520,7 +500,6 @@ else throw new IllegalStateException(...);                               // 워�
 | 후보가 준비됨 (CHOOSING) | **삭제.** 걷기 시트는 고른 후보로 만들어서 사진이 필요 없다 |
 | 사진 거절로 실패 | **삭제.** 같은 사진은 다시 쓸 일이 없다 |
 | 일시적 오류로 실패 | 남김. 같은 사진으로 다시 시도할 수 있게 |
-| 실패 후 기본 캐릭터로 입장 | **삭제** |
 | 새 사진으로 다시 만들기 | 이전 사진 삭제, 새 사진 저장 |
 
 파일 삭제는 DB 트랜잭션이 끝난 뒤에 한다. 트랜잭션이 롤백됐는데 파일만 지워지면 되돌릴 수 없기 때문이다.
@@ -571,18 +550,36 @@ ComfyUI, PixelLab 등으로 바꿀 때 클래스 하나 추가 + 설정값 변�
 - PNG 로 받는 이유: JPEG 는 압축 얼룩 때문에 배경 제거가 어렵다.
 
 **요금**: 이 프로젝트는 선불 크레딧 방식. Nano Banana 2.1 기준 1K 이미지 1장 약 $0.0336, 후보 4장 약 $0.13.
-이미지 모델은 API 무료 사용량이 없고, AI Studio 웹 화면에서는 무료로 프롬프트를 테스트할 수 있다.
+이미지 모델은 무료 사용량이 없다. AI Studio 웹 화면에서도 Nano Banana 2.1 은 구독하거나 API 키(선불 크레딧)를 연결해야 쓸 수 있다
+("Link your API key" 로 우리 키를 연결하면 웹에서 만든 그림도 같은 크레딧에서 빠진다).
 
 ### 후처리: ImagePostProcessor
 
-AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **64x64, 투명 배경, 발이 바닥** 형식으로 맞춘다.
+AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명 배경, 발이 바닥** 형식으로 맞춘다.
+
+**왜 192px 인가 (64px 진짜 도트를 버린 이유)**: Gemini 의 "픽셀 아트" 는 진짜 작은 도트가 아니라 1024px 그림이다.
+큰 네모(약 16px)로 도트를 흉내 내지만 얼굴 같은 곳은 더 잘게 그린다. 이걸 64px 진짜 도트로 줄이면(최근접 축소, 칸 찾아 복원 모두 시도)
+한 칸짜리 입과 눈 하이라이트가 사라지거나 단순해져 **AI 그림과 다른 얼굴**이 됐다.
+하객 화면은 캐릭터를 약 66px(화면 폭 17%)로 그리고 휴대폰 화면 밀도가 2~3배라 실제로는 130~200픽셀이 보인다.
+그래서 그 크기(192px)로 **부드럽게 줄여** AI 그림이 그대로 작아진 모습으로 만든다.
+실제 하객 화면에 128px 과 192px 을 띄워 비교했고, 3배 밀도 화면을 고려해 192px 로 정했다.
 
 1. **배경 지우기 (flood fill)**: 테두리에서 시작해 배경색과 비슷한(RGB 거리 90 이내) 이웃 픽셀로 번지며 투명하게 만든다.
    테두리와 이어진 영역만 지우므로, 외곽선에 막힌 캐릭터 안쪽(분홍 옷 등)은 남는다.
    배경이 이미 투명이면 색은 비교하지 않는다 (투명 픽셀의 RGB 는 보통 검정이라 어두운 외곽선까지 지워지는 버그가 있었다).
-2. **캐릭터 영역만 자르기**: 투명하지 않은 픽셀을 감싸는 최소 사각형.
-3. **64px 바닥 정렬**: 하객 화면은 발 위치를 기준점으로 그린다. 비율 유지, 이미 작으면 키우지 않음,
-   최근접 이웃으로 줄인다(주변 색을 섞지 않아 도트가 선명하게 유지된다).
+2. **갇힌 배경 지우기**: 테두리와 이어지지 않은 배경(팔과 몸 사이, 머리카락과 어깨 사이)은 배경색과 아주 가까운 색(거리 60 이내)만 따로 지운다.
+   거리를 90 보다 좁게 잡아 분홍 옷(핫핑크는 마젠타와 거리 약 130)은 남긴다. 예전에는 갇힌 배경이 마젠타 점으로 남았다.
+3. **마젠타 번짐 빼기 (despill)**: AI 와 JPG 압축은 캐릭터 가장자리를 배경과 섞어 칠한다(흰 베일 둘레 → 연보라, 외곽선 둘레 → 보라).
+   배경과 멀어서 1, 2 에서 안 지워지고 보라색 테두리로 남는다. 배경과 맞닿은 가장자리 3px 안에서 "빨강≈파랑 > 초록" 인 픽셀만,
+   물든 양(min(빨강, 파랑) - 초록)만큼 빨강·파랑을 빼고 그만큼 투명하게 한다. 연보라는 흰색 쪽으로, 보라 외곽선은 검정으로 돌아가고
+   가장자리가 살짝 투명해져 자연스럽게 녹아든다. 핫핑크처럼 빨강과 파랑 차이가 큰 진짜 분홍은 건드리지 않는다.
+   실제 신랑·신부 그림에서 눈에 띄는 보라 픽셀이 0 이 되는 것을 확인했다.
+4. **캐릭터 영역만 자르기**: 투명하지 않은 픽셀을 감싸는 최소 사각형.
+5. **192px 바닥 정렬**: 하객 화면은 발 위치를 기준점으로 그린다. 비율 유지, 이미 작으면 키우지 않는다.
+   - **줄일 때는 부드럽게**: 주변 픽셀을 섞어야 가는 선과 한 칸짜리 입이 사라지지 않는다. 1024 → 192 를 한 번에 줄이면
+     쌍선형 보간도 픽셀을 건너뛰어 거칠어지므로, 절반씩 여러 번 줄인 뒤 마지막에 목표 크기로 맞춘다.
+   - **투명도를 곱한 형식(ARGB_PRE)으로 섞는다**: 그냥 섞으면 투명 픽셀의 색(검정)이 섞여 외곽에 검은 테두리가 생긴다.
+   - **키울 때는 최근접**: 가짜 생성기 같은 작은 도트가 흐려지지 않게.
 
 ---
 
@@ -608,7 +605,8 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **64x64, 투명 �
 |---|---|
 | `FakeImageGeneratorTest` | 가짜 생성기가 64px 후보, 4x3 시트를 만드는지 |
 | `CharacterGenerationProcessorTest` | 빠진 칸만 다시 만들기, 성공한 장 보관, 일부 거절이면 있는 후보로 고르기, 모두 거절이면 거절 예외, 포기 시 처리, 원본 사진 삭제 시점 |
-| `GuestCharacterTest` | 다시 만들기 횟수, 실패 이유, 기본 캐릭터로 바꾸면 실패 이유 삭제 |
+| `GuestCharacterTest` | 다시 만들기 횟수(5), 실패 이유, 사진 떼어 내기 |
+| `CharacterServiceTest` | 사진만으로 만들기 시작, 고를 때 이름·메시지 저장, 빈 이름 거절, 만드는 중에도 저장된 후보부터 내려주기 |
 | `ImagePostProcessorTest` | 배경 제거, 자르기, 바닥 정렬, 외곽선 안쪽 색 보존, 작은 이미지 확대 금지 |
 | `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 응답 해석, 이미지 없음 = 사진 거절, HTTP 오류는 재시도 대상, 키 누락 |
 | `GenerationJobTest` | 실패와 멈춤 복구가 같은 재시도 규칙(최대 3회)을 따르는지, 사진 거절은 바로 FAILED |
@@ -632,16 +630,16 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **64x64, 투명 �
 | 1 | 브라우저 | 링크 접속 → 배경을 그리고 `GET /api/characters` |
 | 2 | `DeviceIdFilter` | 쿠키가 없으니 `wg_device` 발급 |
 | 3 | `CharacterController.list` | 완성된 캐릭터 목록 + `syncCursor` → 정원에 하객들이 걸어 다님 |
-| 4 | 프론트 만들기 창 | `GET /me` → `NO_CHARACTER` → 입력 화면 (기본 캐릭터를 고르면 JSON 으로 `POST /api/characters` → 바로 13번) |
+| 4 | 프론트 만들기 창 | `GET /me` → `NO_CHARACTER` → 사진 화면 |
 | 5 | 프론트 | 사진을 1024px JPEG 로 줄여서 `POST /api/characters` |
 | 6 | `CharacterService.create` | 규칙 검사 → 사진 저장 → `PENDING_CANDIDATES` 저장 → 대기열에 CANDIDATES → 바로 응답 |
-| 7 | 프론트 | "픽셀 옷 입는 중..." , 2초마다 `GET /me` |
+| 7 | 프론트 | 후보 칸 4개 "픽셀 옷 입는 중..." , 2초마다 `GET /me` 로 저장된 후보부터 채움 |
 | 8 | `GenerationWorker` | `SKIP LOCKED` 로 작업을 꺼내 RUNNING |
 | 9 | `CharacterGenerationProcessor` | 생성기 → 후보 4장 → 후처리 → 저장 → `CHOOSING` |
-| 10 | 프론트 | 후보 4개 선택 화면 (3번 다 실패하면 FAILED → 기본 캐릭터로 입장 가능) |
-| 11 | `CharacterService.choose` | 조건부 UPDATE 로 `PENDING_SPRITE` → 대기열에 SPRITE |
+| 10 | 프론트 | 후보 선택 → 이름·메시지 입력 (실패하면 FAILED → 이유에 맞게 다시 시도, 기기당 5번) |
+| 11 | `CharacterService.choose` | 이름·메시지 검사 → 조건부 UPDATE 로 `PENDING_SPRITE` → 대기열에 SPRITE. 프론트는 창을 닫고 정원에 "입장 대기 중..." |
 | 12 | 워커 + 처리기 | 걷기 시트 생성 → 저장 → `COMPLETE` |
-| 13 | 프론트 | "입장했어요!" → 목록 갱신 → 걷기 시작 + 말풍선 |
+| 13 | 프론트 | 2초마다 확인하다 `COMPLETE` → 같은 자리에서 걷는 캐릭터로 바뀜 + 말풍선 |
 | 14 | 다른 하객 폰 | 10초 안에 since 폴링으로 받아 정원에 등장 |
 
 ---
@@ -649,21 +647,23 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **64x64, 투명 �
 ## 12. 현재 상태와 알려진 약점
 
 **동작하는 것**: fake 생성기로 캐릭터 만들기 전체 흐름, 기기당 제한, 정원 표시.
-기본 캐릭터(여자/남자) 입장, 실패 이유별 화면, 실패 후 다시 만들기(같은 사진 / 새 사진 / 걷기 시트만), 횟수 제한도
+실패 이유별 화면, 실패 후 다시 만들기(같은 사진 / 새 사진 / 걷기 시트만), 횟수 제한도
 실제 DB 와 브라우저로 확인했다 (실패 자체는 DB 값을 바꿔 흉내 냈다. 실제 AI 거절은 크레딧 충전 후 확인).
 
 | 항목 | 상태 |
 |---|---|
 | Gemini 실제 호출 | 코드·테스트 완료. 크레딧 충전 후 실제 확인 필요 |
 | 걷기 애니메이션 (PixelLab) | 미착수. 지금은 fake 시트라 고른 캐릭터와 모양이 다름 |
-| 기본 캐릭터 그림 | 임시 도트. AI 로 만든 그림으로 교체 예정 |
+| 신랑·신부 캐릭터 | 그림 완성 (`tools/character-art`). 화면에 세우는 기능은 미착수 |
 | 관리자 API | 없음 |
 | 배포 (Railway), 저장소 (Cloudflare R2) | 미착수 / 지금은 로컬 폴더 |
 
 **알려진 약점**
 
 - 사진은 `storage.put` 후 DB 저장이 실패하면 파일만 남는다 (정리 작업 없음).
-- 일시적 오류로 실패한 뒤 하객이 다시 시도하지도, 기본 캐릭터를 고르지도 않으면 원본 사진이 남는다.
+- 일시적 오류로 실패한 뒤 하객이 다시 시도하지 않으면 원본 사진이 남는다.
+- 다시 만들기 5번을 다 쓴 기기는 더 만들 수 없다 (기본 캐릭터 같은 탈출구가 없다). 장애로 모두가 실패하는 상황을 막으려면
+  예식 전에 크레딧을 넉넉히 충전하고 예산 알림을 걸어 둔다.
   예식 후 남은 사진을 지우는 정리 작업(관리자 기능 또는 스케줄러)이 필요하다.
 - (해결됨) 워커가 AI 호출 중에 서버가 꺼지면 작업이 `RUNNING` 으로 남던 문제 → `StaleJobRecovery` (8장)
 

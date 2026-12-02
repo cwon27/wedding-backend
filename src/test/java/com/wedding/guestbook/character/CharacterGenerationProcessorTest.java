@@ -56,7 +56,7 @@ class CharacterGenerationProcessorTest {
 
 	@BeforeEach
 	void setUp() {
-		character = GuestCharacter.create(1L, "device", "하객", "축하해요");
+		character = GuestCharacter.create(1L, "device");
 		character.attachPhoto(PHOTO_KEY);
 		storage.put(PHOTO_KEY, new byte[] { 1 }, "image/jpeg");
 

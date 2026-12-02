@@ -1,0 +1,121 @@
+package com.wedding.guestbook.character;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyShort;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import java.util.Optional;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import com.wedding.guestbook.common.ApiException;
+import com.wedding.guestbook.generation.GenerationJob;
+import com.wedding.guestbook.generation.GenerationJobRepository;
+import com.wedding.guestbook.guestbook.Guestbook;
+import com.wedding.guestbook.guestbook.GuestbookRepository;
+import com.wedding.guestbook.storage.StorageService;
+
+/**
+ * 만들기 순서 (예시 방명록과 같은 흐름): 사진 → 후보가 한 장씩 채워짐 → 고르면서 이름·메시지 입력 → 걷기 준비.
+ */
+class CharacterServiceTest {
+
+	private static final String DEVICE = "device-1";
+
+	private final GuestbookRepository guestbooks = mock(GuestbookRepository.class);
+	private final GuestCharacterRepository characters = mock(GuestCharacterRepository.class);
+	private final CharacterCandidateRepository candidates = mock(CharacterCandidateRepository.class);
+	private final GenerationJobRepository jobs = mock(GenerationJobRepository.class);
+	private final StorageService storage = mock(StorageService.class);
+	private final CharacterService service = new CharacterService(guestbooks, characters, candidates, jobs, storage);
+
+	@BeforeEach
+	void setUp() {
+		Guestbook guestbook = mock(Guestbook.class);
+		when(guestbook.getId()).thenReturn(1L);
+		when(guestbook.getStatus()).thenReturn(Guestbook.Status.OPEN);
+		when(guestbook.getMaxCharacters()).thenReturn(300);
+		when(guestbooks.findFirstByOrderByIdAsc()).thenReturn(Optional.of(guestbook));
+		when(characters.findByGuestbookIdAndDeviceId(1L, DEVICE)).thenReturn(Optional.empty());
+	}
+
+	@Test
+	void 사진만으로_만들기를_시작한다_이름과_메시지는_고를_때_받는다() {
+		GuestCharacter created = service.create(DEVICE, photo());
+
+		assertThat(created.getName()).isNull();
+		assertThat(created.getDialogue()).isNull();
+		assertThat(created.getStatus()).isEqualTo(CharacterStatus.PENDING_CANDIDATES);
+		verify(storage).put(eq("characters/%s/photo.jpg".formatted(created.getId())), any(), eq("image/jpeg"));
+		ArgumentCaptor<GenerationJob> job = ArgumentCaptor.forClass(GenerationJob.class);
+		verify(jobs).save(job.capture());
+		assertThat(job.getValue().getType()).isEqualTo(GenerationJob.Type.CANDIDATES);
+	}
+
+	@Test
+	void 후보를_고를_때_이름과_메시지를_함께_저장한다() {
+		GuestCharacter character = existing(CharacterStatus.CHOOSING);
+		CharacterCandidate candidate = new CharacterCandidate(character.getId(), 0, 2, "characters/x/candidates/0-2.png");
+		when(candidates.findById(7L)).thenReturn(Optional.of(candidate));
+		when(characters.choose(any(), anyString(), anyString(), anyString(), any(), any(), any())).thenReturn(1);
+
+		service.choose(DEVICE, 7L, "  하객  ", " 축하해요 ");
+
+		verify(characters).choose(eq(character.getId()), eq("characters/x/candidates/0-2.png"), eq("하객"), eq("축하해요"),
+				eq(CharacterStatus.CHOOSING), eq(CharacterStatus.PENDING_SPRITE), any());
+		ArgumentCaptor<GenerationJob> job = ArgumentCaptor.forClass(GenerationJob.class);
+		verify(jobs).save(job.capture());
+		assertThat(job.getValue().getType()).isEqualTo(GenerationJob.Type.SPRITE);
+	}
+
+	@Test
+	void 이름이_비어_있으면_고르지_않는다() {
+		GuestCharacter character = existing(CharacterStatus.CHOOSING);
+		when(candidates.findById(7L)).thenReturn(Optional.of(new CharacterCandidate(character.getId(), 0, 0, "k")));
+
+		assertThatThrownBy(() -> service.choose(DEVICE, 7L, "   ", "축하해요"))
+				.isInstanceOf(ApiException.class)
+				.hasFieldOrPropertyWithValue("code", "INVALID_TEXT");
+		verify(characters, never()).choose(any(), any(), any(), any(), any(), any(), any());
+	}
+
+	@Test
+	void 후보는_다_만들어지기_전에도_저장된_것부터_보여준다() {
+		GuestCharacter character = existing(CharacterStatus.PENDING_CANDIDATES);
+		List<CharacterCandidate> saved = List.of(new CharacterCandidate(character.getId(), 0, 1, "k1"));
+		when(candidates.findByCharacterIdAndRoundOrderBySlot(eq(character.getId()), anyShort())).thenReturn(saved);
+
+		assertThat(service.currentCandidates(character)).isEqualTo(saved);
+	}
+
+	@Test
+	void 후보를_고른_뒤에는_후보를_보여주지_않는다() {
+		GuestCharacter character = existing(CharacterStatus.PENDING_SPRITE);
+
+		assertThat(service.currentCandidates(character)).isEmpty();
+	}
+
+	/** 이 기기에 이미 있는 캐릭터 (상태만 원하는 값으로) */
+	private GuestCharacter existing(CharacterStatus status) {
+		GuestCharacter character = GuestCharacter.create(1L, DEVICE);
+		ReflectionTestUtils.setField(character, "status", status); // 상태 전이는 다른 테스트가 확인한다
+		when(characters.findByGuestbookIdAndDeviceId(1L, DEVICE)).thenReturn(Optional.of(character));
+		return character;
+	}
+
+	private static MockMultipartFile photo() {
+		return new MockMultipartFile("photo", "p.jpg", "image/jpeg", new byte[] { 1, 2, 3 });
+	}
+}

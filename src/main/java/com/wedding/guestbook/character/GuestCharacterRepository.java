@@ -25,10 +25,11 @@ public interface GuestCharacterRepository extends JpaRepository<GuestCharacter, 
 	@Modifying(clearAutomatically = true)
 	@Query("""
 			update GuestCharacter c
-			set c.imageKey = :imageKey, c.status = :to, c.updatedAt = :now
+			set c.imageKey = :imageKey, c.name = :name, c.dialogue = :dialogue, c.status = :to, c.updatedAt = :now
 			where c.id = :id and c.status = :from
 			""")
-	int choose(UUID id, String imageKey, CharacterStatus from, CharacterStatus to, OffsetDateTime now);
+	int choose(UUID id, String imageKey, String name, String dialogue, CharacterStatus from, CharacterStatus to,
+			OffsetDateTime now);
 
 	/**
 	 * 실패 후 다시 만들기. FAILED 이고 횟수가 남았을 때 한 번만 성공한다 (버튼 연타해도 작업이 하나만 생긴다).

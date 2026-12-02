@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 /** 실패와 다시 만들기 관련 상태 규칙 */
 class GuestCharacterTest {
 
-	private final GuestCharacter character = GuestCharacter.create(1L, "device", "하객", "축하해요");
+	private final GuestCharacter character = GuestCharacter.create(1L, "device");
 
 	@Test
 	void 처음에는_실패_후_다시_만들기가_5번_남아_있다() {

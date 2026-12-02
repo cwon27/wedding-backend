@@ -49,14 +49,13 @@ public class CharacterService {
 				.orElseThrow(() -> ApiException.notFound("NO_GUESTBOOK", "방명록이 아직 준비되지 않았어요."));
 	}
 
-	/** 사진으로 만들기: 후보 생성 작업을 대기열에 넣고 바로 돌아온다 */
+	/** 사진으로 만들기 시작: 후보 생성 작업을 대기열에 넣고 바로 돌아온다. 이름과 메시지는 후보를 고를 때 받는다 */
 	@Transactional
-	public GuestCharacter create(String deviceId, String name, String dialogue, MultipartFile photo) {
+	public GuestCharacter create(String deviceId, MultipartFile photo) {
 		Guestbook guestbook = checkCanCreate(deviceId);
 		String extension = photoExtension(photo);
 
-		GuestCharacter character = GuestCharacter.create(
-				guestbook.getId(), deviceId, text(name, "이름", MAX_NAME_LENGTH), text(dialogue, "축하 메시지", MAX_DIALOGUE_LENGTH));
+		GuestCharacter character = GuestCharacter.create(guestbook.getId(), deviceId);
 		String photoKey = "characters/%s/photo.%s".formatted(character.getId(), extension);
 		storage.put(photoKey, bytes(photo), photo.getContentType());
 		character.attachPhoto(photoKey);
@@ -119,15 +118,18 @@ public class CharacterService {
 				.orElseThrow(() -> ApiException.notFound("NO_CHARACTER", "아직 만든 캐릭터가 없어요."));
 	}
 
+	/** 후보를 고르면서 이름과 메시지를 함께 저장 → 걷기 스프라이트시트 생성 대기열에 등록 */
 	@Transactional
-	public void choose(String deviceId, long candidateId) {
+	public void choose(String deviceId, long candidateId, String name, String dialogue) {
+		String validName = text(name, "이름", MAX_NAME_LENGTH);
+		String validDialogue = text(dialogue, "축하 메시지", MAX_DIALOGUE_LENGTH);
 		GuestCharacter character = mine(deviceId);
 		CharacterCandidate candidate = candidates.findById(candidateId)
 				.filter(c -> c.getCharacterId().equals(character.getId()))
 				.orElseThrow(() -> ApiException.badRequest("INVALID_CANDIDATE", "선택한 캐릭터를 찾을 수 없어요."));
 
 		// 조건부 UPDATE: "선택 중" 상태일 때 한 번만 성공한다 (버튼을 연타해도 스프라이트 작업이 하나만 생긴다)
-		int updated = characters.choose(character.getId(), candidate.getImageKey(),
+		int updated = characters.choose(character.getId(), candidate.getImageKey(), validName, validDialogue,
 				CharacterStatus.CHOOSING, CharacterStatus.PENDING_SPRITE, OffsetDateTime.now());
 		if (updated == 0) {
 			throw ApiException.conflict("NOT_CHOOSING", "이미 캐릭터를 골랐어요.");
@@ -135,10 +137,13 @@ public class CharacterService {
 		jobs.save(GenerationJob.queue(character.getId(), GenerationJob.Type.SPRITE));
 	}
 
-	/** 후보 4장 (선택 중일 때만) */
+	/**
+	 * 지금까지 저장된 후보. 후보는 한 장씩 저장되므로 만드는 중(PENDING_CANDIDATES)에도 된 것부터 내려준다
+	 * (하객 화면이 칸을 한 장씩 채운다). 고른 뒤에는 필요 없다.
+	 */
 	@Transactional(readOnly = true)
 	public List<CharacterCandidate> currentCandidates(GuestCharacter character) {
-		if (character.getStatus() != CharacterStatus.CHOOSING) {
+		if (character.getStatus() != CharacterStatus.PENDING_CANDIDATES && character.getStatus() != CharacterStatus.CHOOSING) {
 			return List.of();
 		}
 		return candidates.findByCharacterIdAndRoundOrderBySlot(character.getId(), CANDIDATE_ROUND);

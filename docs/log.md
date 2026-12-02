@@ -8,6 +8,11 @@ type: Log
 
 ## 2026-12-02
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) — 만들기 순서를 예시 방명록과 같게: 사진 → 후보(한 장씩) → 고르며 이름·메시지 → 정원에서 입장 대기. V6, `choose` 에 이름·메시지, 만드는 중에도 후보 내려주기.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md), [Naming](conventions/naming.md) — 기본 캐릭터 제거 (API 3개, `CharacterPreset`, `PresetAssets`, 임시 그림, V5 로 `preset` 컬럼 삭제), 실패 후 다시 시도 2번 → 5번. 사용자 결정: 사진 없는 하객은 참여하지 않고, 실패하면 다시 시도로 해결.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) — 후처리를 64px 진짜 도트에서 192px 부드러운 축소로 변경 (칸 복원 `descalePixelArt` 제거), 마젠타 번짐 빼기 추가. 근거: 실제 신랑·신부 그림의 64px 결과가 AI 그림과 달라진다는 사용자 피드백, 하객 화면에서 128/192 비교.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) — 후처리 0단계 `descalePixelArt`(AI 도트의 칸을 찾아 원래 도트로 복원) 추가. 실제 신랑·신부 생성 결과에서 64px 축소 시 얼굴이 깨지는 문제 근거.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) — 후처리에 갇힌 배경 지우기 추가, `tools/character-art`(프롬프트와 변환 도구) 추가.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md), [Naming](conventions/naming.md) — 실패 이유(PHOTO_REJECTED / SERVICE_ERROR), 실패 후 다시 만들기(기기당 2번, `POST /me/retry`), 후보 칸별 생성·저장(빠진 칸만 재시도), 원본 사진 삭제 시점, V4 마이그레이션.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md), [Naming](conventions/naming.md) — 기본 캐릭터 API 경로 변경: `POST /preset` → `POST /api/characters`(JSON), `POST /me/preset` → `PUT /me/preset`. 실제 DB 로 V3 적용과 전체 흐름 확인.
 * **Create**: [index](index.md), log, [Naming conventions](conventions/naming.md) — claude-template 의 문서 규칙을 이 레포에 맞춰 적용. 네이밍은 기존 코드(단수형 테이블 등)를 기준으로 썼다.

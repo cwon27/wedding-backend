@@ -29,7 +29,7 @@ public class CharacterController {
 	private final GuestCharacterRepository characters;
 	private final StorageService storage;
 
-	public record ChooseRequest(long candidateId) {
+	public record ChooseRequest(long candidateId, String name, String dialogue) {
 	}
 
 	/**
@@ -49,14 +49,11 @@ public class CharacterController {
 				cursor == null ? null : cursor.toString());
 	}
 
-	/** 사진 + 이름 + 대사 → 후보 생성 대기열에 등록 (기기당 1개) */
+	/** 사진 → 후보 생성 대기열에 등록 (기기당 1개). 이름과 메시지는 후보를 고를 때 받는다 */
 	@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@ResponseStatus(HttpStatus.CREATED)
-	public MyCharacterResponse create(@DeviceId String deviceId,
-			@RequestParam String name,
-			@RequestParam String dialogue,
-			@RequestPart MultipartFile photo) {
-		return MyCharacterResponse.of(service.create(deviceId, name, dialogue, photo), service, storage);
+	public MyCharacterResponse create(@DeviceId String deviceId, @RequestPart MultipartFile photo) {
+		return MyCharacterResponse.of(service.create(deviceId, photo), service, storage);
 	}
 
 	/** 내 캐릭터 진행 상태 (만들기 화면이 주기적으로 조회) */
@@ -75,10 +72,10 @@ public class CharacterController {
 		return mine(deviceId);
 	}
 
-	/** 후보 선택 → 걷기 스프라이트시트 생성 대기열에 등록 */
+	/** 후보 선택 + 이름·메시지 입력 → 걷기 스프라이트시트 생성 대기열에 등록 */
 	@PostMapping("/me/choose")
 	public MyCharacterResponse choose(@DeviceId String deviceId, @RequestBody ChooseRequest request) {
-		service.choose(deviceId, request.candidateId());
+		service.choose(deviceId, request.candidateId(), request.name(), request.dialogue());
 		return mine(deviceId);
 	}
 }
