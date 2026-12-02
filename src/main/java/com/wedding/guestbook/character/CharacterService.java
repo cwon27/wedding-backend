@@ -25,11 +25,8 @@ import lombok.RequiredArgsConstructor;
 /**
  * 하객 캐릭터 만들기. 기기(쿠키)당 캐릭터 1개 규칙을 여기서 지킨다.
  *
- * <p>두 가지 방법이 있다.
- * <ul>
- *   <li>사진: AI 가 후보 4장을 만들고 하객이 하나를 고른다 (대기열을 거쳐 수십 초)</li>
- *   <li>기본 캐릭터(여자/남자): AI 없이 바로 입장. AI 생성이 실패했을 때의 대안이기도 하다</li>
- * </ul>
+ * <p>사진을 올리면 AI 가 후보 4장을 만들고 하객이 하나를 고른다 (대기열을 거쳐 수십 초).
+ * 실패하면 이유에 따라 같은 사진 또는 다른 사진으로 다시 시도한다 (기기당 GuestCharacter.MAX_RETRIES 번).
  */
 @Service
 @RequiredArgsConstructor
@@ -69,28 +66,6 @@ public class CharacterService {
 		return character;
 	}
 
-	/** 기본 캐릭터로 만들기: AI 없이 바로 완료 */
-	@Transactional
-	public GuestCharacter createWithPreset(String deviceId, String name, String dialogue, CharacterPreset preset) {
-		Guestbook guestbook = checkCanCreate(deviceId);
-		GuestCharacter character = GuestCharacter.createWithPreset(guestbook.getId(), deviceId,
-				text(name, "이름", MAX_NAME_LENGTH), text(dialogue, "축하 메시지", MAX_DIALOGUE_LENGTH), preset);
-		save(character);
-		return character;
-	}
-
-	/** AI 생성이 실패한 하객이 기본 캐릭터로 입장 (이름과 메시지는 처음 입력한 그대로) */
-	@Transactional
-	public GuestCharacter replaceFailedWithPreset(String deviceId, CharacterPreset preset) {
-		GuestCharacter character = mine(deviceId);
-		if (character.getStatus() != CharacterStatus.FAILED) {
-			throw ApiException.conflict("NOT_FAILED", "지금은 기본 캐릭터로 바꿀 수 없어요.");
-		}
-		character.replaceFailedWithPreset(preset); // 트랜잭션이 끝나면 변경 감지로 저장된다
-		deleteFile(character.detachPhoto());       // 다시 만들 일이 없으니 원본 사진도 지운다
-		return character;
-	}
-
 	/**
 	 * 실패한 뒤 다시 만들기 (기기당 MAX_RETRIES 번).
 	 * <ul>
@@ -106,7 +81,7 @@ public class CharacterService {
 			throw ApiException.conflict("NOT_FAILED", "지금은 다시 만들 수 없어요.");
 		}
 		if (character.retriesLeft() == 0) {
-			throw ApiException.conflict("NO_RETRIES_LEFT", "다시 만들기는 %d번까지 할 수 있어요. 기본 캐릭터로 입장해 주세요."
+			throw ApiException.conflict("NO_RETRIES_LEFT", "다시 만들기는 %d번까지 할 수 있어요."
 					.formatted(GuestCharacter.MAX_RETRIES));
 		}
 

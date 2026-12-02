@@ -4,7 +4,7 @@ title: Naming conventions
 description: 한 개념에는 영문 식별자 하나 — DB · JSON · URL · 타입이 같은 어근을 쓰고, 표기법만 계층마다 다르다. 프론트 레포도 이 문서를 따른다.
 tags: [naming, conventions, database, api]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-02T02:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-02T06:30:00Z }
 sources:
   - { id: migrations, resource: ../../src/main/resources/db/migration/, title: 테이블 정의 }
   - { id: character-controller, resource: ../../src/main/java/com/wedding/guestbook/character/CharacterController.java, title: API 경로 }
@@ -39,7 +39,7 @@ guest_character  ↔  guestCharacter / Character  ↔  /api/characters  ↔  Gue
 | 저장소 파일 경로 | `_key` (URL 이 아니라 저장소 안의 키) | `photo_key`, `sprite_key` |
 | 상태 값 | `varchar` + Java enum, 값은 UPPER_SNAKE | `PENDING_CANDIDATES`, `QUEUED` |
 | 인덱스 | `{table}_{용도}_idx` | `guest_character_sync_idx` |
-| 마이그레이션 | `V{n}__{무엇을_했는지}.sql` | `V3__preset_characters_and_no_regeneration.sql` |
+| 마이그레이션 | `V{n}__{무엇을_했는지}.sql` | `V4__failure_reason_and_retry.sql` |
 
 # API
 
@@ -49,8 +49,6 @@ guest_character  ↔  guestCharacter / Character  ↔  /api/characters  ↔  Gue
 | 경로 | 복수형 리소스 | `GET /api/characters` |
 | 나 자신 (기기 쿠키 기준) | `/me/...` | `GET /api/characters/me` |
 | 내 캐릭터에 하는 동작 | `POST /me/{동사}` | `POST /api/characters/me/choose`, `POST /api/characters/me/retry` |
-| 부모에 하나뿐인 값 | 단수, `PUT` | `PUT /api/characters/me/preset` |
-| 같은 리소스를 만드는 다른 방법 | 경로를 나누지 않고 본문 형식으로 구분 | `POST /api/characters` (multipart: 사진 / JSON: 기본 캐릭터) |
 | JSON 필드 | camelCase | `imageUrl`, `queuePosition`, `syncCursor` |
 | 상태 값 (응답) | 소문자 snake | `pending_candidates`, `choosing` — DB 의 UPPER_SNAKE 를 응답 DTO 가 바꾼다 |
 | 파일 주소 (응답) | `_key` 가 아니라 `Url` | `imageUrl` = `/files/...` |
@@ -75,7 +73,6 @@ guest_character  ↔  guestCharacter / Character  ↔  /api/characters  ↔  Gue
 | 방명록 (부부 1쌍) | guestbook | `guestbook` | — |
 | 하객 캐릭터 | guestCharacter (API 에서는 character) | `guest_character` | `/api/characters` |
 | 후보 이미지 | candidate | `character_candidate` | `candidates` (응답 필드) |
-| 기본 캐릭터 | preset | `guest_character.preset` | `/api/characters/presets` |
 | 이미지 생성 작업 | generationJob | `generation_job` | — |
 | 실패 이유 | failureReason | `guest_character.failure_reason` | `failureReason` (응답 필드) |
 | 실패 후 다시 만들기 | retry | `guest_character.retry_count` | `/api/characters/me/retry`, `retriesLeft` |

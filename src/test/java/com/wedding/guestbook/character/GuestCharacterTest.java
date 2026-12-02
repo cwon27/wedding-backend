@@ -10,8 +10,9 @@ class GuestCharacterTest {
 	private final GuestCharacter character = GuestCharacter.create(1L, "device", "하객", "축하해요");
 
 	@Test
-	void 처음에는_실패_후_다시_만들기가_2번_남아_있다() {
-		assertThat(character.retriesLeft()).isEqualTo(GuestCharacter.MAX_RETRIES).isEqualTo(2);
+	void 처음에는_실패_후_다시_만들기가_5번_남아_있다() {
+		// 기본 캐릭터가 없어서 다 쓰면 그 기기는 더 만들 수 없다. 일반 하객은 넉넉하게, 장난으로 누르는 비용은 막는 횟수
+		assertThat(character.retriesLeft()).isEqualTo(GuestCharacter.MAX_RETRIES).isEqualTo(5);
 	}
 
 	@Test
@@ -20,16 +21,6 @@ class GuestCharacterTest {
 
 		assertThat(character.getStatus()).isEqualTo(CharacterStatus.FAILED);
 		assertThat(character.getFailureReason()).isEqualTo(FailureReason.PHOTO_REJECTED);
-	}
-
-	@Test
-	void 실패_후_기본_캐릭터로_바꾸면_실패_이유는_지워진다() {
-		character.generationFailed(FailureReason.SERVICE_ERROR);
-
-		character.replaceFailedWithPreset(CharacterPreset.FEMALE);
-
-		assertThat(character.getStatus()).isEqualTo(CharacterStatus.COMPLETE);
-		assertThat(character.getFailureReason()).isNull();
 	}
 
 	@Test

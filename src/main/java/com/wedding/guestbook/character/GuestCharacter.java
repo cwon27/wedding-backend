@@ -21,8 +21,11 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class GuestCharacter {
 
-	/** 실패한 뒤 다시 만들 수 있는 횟수 (기기당). 거절되는 사진을 계속 올려 비용이 새는 것을 막는다 */
-	public static final int MAX_RETRIES = 2;
+	/**
+	 * 실패한 뒤 다시 만들 수 있는 횟수 (기기당). 기기당 캐릭터는 1개라 다 쓰면 그 기기는 더 만들 수 없다.
+	 * 일반 하객에게는 넉넉하고(서버가 일시적 오류를 이미 3번씩 자동 재시도한다), 장난으로 계속 누르는 비용은 막는 값.
+	 */
+	public static final int MAX_RETRIES = 5;
 
 	@Id
 	private UUID id;
@@ -37,10 +40,6 @@ public class GuestCharacter {
 
 	@Enumerated(EnumType.STRING)
 	private CharacterStatus status;
-
-	/** 기본 캐릭터로 입장했으면 FEMALE / MALE, 사진으로 AI 가 만들었으면 null */
-	@Enumerated(EnumType.STRING)
-	private CharacterPreset preset;
 
 	/** 실패했을 때만 값이 있다 */
 	@Enumerated(EnumType.STRING)
@@ -79,14 +78,6 @@ public class GuestCharacter {
 		return c;
 	}
 
-	/** 사진 없이 기본 캐릭터로 입장. AI 생성이 필요 없어 바로 완료 상태다 */
-	public static GuestCharacter createWithPreset(Long guestbookId, String deviceId, String name, String dialogue,
-			CharacterPreset preset) {
-		GuestCharacter c = create(guestbookId, deviceId, name, dialogue);
-		c.applyPreset(preset);
-		return c;
-	}
-
 	void attachPhoto(String key) {
 		photoKey = key;
 	}
@@ -116,21 +107,6 @@ public class GuestCharacter {
 
 	public int retriesLeft() {
 		return Math.max(0, MAX_RETRIES - retryCount);
-	}
-
-	/** AI 생성에 실패한 캐릭터를 기본 캐릭터로 바꿔 입장시킨다 */
-	void replaceFailedWithPreset(CharacterPreset preset) {
-		if (status != CharacterStatus.FAILED) {
-			throw new IllegalStateException("실패한 캐릭터만 기본 캐릭터로 바꿀 수 있습니다: " + status);
-		}
-		applyPreset(preset);
-	}
-
-	private void applyPreset(CharacterPreset preset) {
-		this.preset = preset;
-		failureReason = null;
-		imageKey = preset.imageKey();
-		spriteReady(preset.spriteKey(), 4, 3);
 	}
 
 	@PrePersist
