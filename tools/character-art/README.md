@@ -1,0 +1,124 @@
+# 캐릭터 그림 만들기 (신랑·신부)
+
+하객 캐릭터는 서버가 자동으로 만들지만, 신랑·신부는 한 번만 공들여 만들면 된다.
+그래서 서버를 거치지 않고 **Google AI Studio 웹 화면(Gemini)** 에서 만들고, 이 폴더의 `convert.py` 로 하객 캐릭터와 같은 형식으로 바꾼다.
+
+```
+AI Studio (Gemini)            convert.py                         결과
+정면 그림 1024px ──── front ──▶ 192x192 투명 PNG (발이 바닥)    ──▶ 신랑·신부 정지 그림
+걷기 시트 4x3    ──── sheet ──▶ 768x576 투명 PNG (칸마다 192px) ──▶ 걷기 시트 실험용 (하객용 생성기 정하기)
+```
+
+신랑·신부는 걸어 다니지 않고 제자리에 서 있으므로(예시 방명록처럼) **정지 그림만** 만든다.
+
+- **하객과 같은 프롬프트를 쓴다.** 그래야 정원에서 하객들과 그림체가 맞는다.
+- 개인 사진과 중간 결과는 `work/` 폴더에 둔다. git 에 올라가지 않는다 (`.gitignore`).
+- `examples/` 에 4x3 걷기 시트 형식 예시가 있다 (지금은 없앤 임시 기본 캐릭터 그림을 8배로 키운 것).
+
+## 1. 정면 그림 (AI Studio)
+
+1. [Google AI Studio](https://aistudio.google.com) 에서 **Nano Banana 2.1** 을 고른다 (서버와 같은 모델).
+   설정: Aspect ratio 1:1, Resolution 1K, Output format Images only, Thinking level 기본값(Medium).
+   이 모델은 무료로는 안 된다. Run 을 누르면 뜨는 창에서 **"Link your API key"** 로 우리 키를 연결하면
+   선불 크레딧에서 1장 약 $0.03 씩 빠진다 (월 구독 쪽은 필요 없다).
+2. 아래 프롬프트를 붙여 넣고, 신랑·신부는 사진을 같이 올린다.
+3. 여러 번 만들어 보고 마음에 드는 한 장을 PNG 로 받아 `work/` 에 저장한다.
+
+### 공통 (하객과 같은 프롬프트)
+
+서버의 `GeminiCandidateGenerator.PROMPT` 와 같다. 서버 쪽을 바꾸면 여기도 바꾼다.
+
+```
+Turn the person in this photo into ONE cute chibi pixel art game character.
+- Full body, standing upright, facing the viewer (front view), arms relaxed.
+- 16-bit RPG sprite style like Stardew Valley: big head, small body (about 2.5 heads tall).
+- Keep what makes them recognizable: hairstyle and hair color, glasses or accessories,
+  skin tone, and the colors and style of their outfit.
+- Crisp pixel art with clean dark outlines and a limited color palette. No anti-aliasing, no blur.
+- Center the character with empty space around it.
+- Background: plain solid magenta (#FF00FF) only. No shadow, no floor, no text, no other objects.
+```
+
+### 신랑 (사진 + 공통 프롬프트 뒤에 덧붙이기)
+
+```
+- This is the groom at his wedding: dress him in a classic black tuxedo with a white shirt and a black bow tie,
+  and a small white flower on the chest, even if the photo shows different clothes.
+```
+
+### 신부 (사진 + 공통 프롬프트 뒤에 덧붙이기)
+
+```
+- This is the bride at her wedding: dress her in a white wedding gown and a short white veil,
+  holding a small bouquet, even if the photo shows different clothes.
+```
+
+### 그림체 참고 그림을 같이 보낼 때 (신랑·신부)
+
+사진(1번)과 그림체 참고 그림(2번)을 **이 순서로** 같이 올리고, 공통 프롬프트 + 신랑/신부 문장 뒤에 덧붙인다.
+참고 그림은 마젠타 배경 위에 도트 캐릭터를 8배로 키워 둔 512px 그림이다 (`work/style-reference-*.png`, git 에 안 올라감).
+
+```
+I am attaching two images.
+- Image 1 is a photo of the real person. Use it ONLY for their face shape, hairstyle, hair color,
+  glasses and skin tone.
+- Image 2 is a STYLE REFERENCE only. Match its pixel art style as closely as possible:
+  the same big square pixels (a tiny sprite about 32 pixels wide and 60 pixels tall, scaled up),
+  thick black outlines, simple shading with few colors, a big head with large eyes,
+  and the same body proportions (about 2 heads tall).
+- Do NOT copy the face, hairstyle or identity of the character in image 2. Only copy its drawing style.
+```
+
+참고 그림은 다른 서비스가 만든 그림이고 실제 인물을 그린 것이라, **그림체를 맞추는 실험용으로만** 쓴다.
+결과물이나 서버(하객 자동 생성)에는 넣지 않는다. 하객용 그림체 참고가 필요해지면, 우리가 만든 신랑·신부 그림을 참고 그림으로 쓴다.
+
+### 잘 안 나올 때 덧붙이기
+
+- 배경이 마젠타가 아니거나 그림자가 생김: `The background must be one flat color #FF00FF everywhere.`
+- 일러스트처럼 부드러움: `Make it look like a game sprite scaled up: big square pixels.`
+- 사진과 안 닮음: `Keep the same hairstyle, hair color and glasses as in the photo.`
+
+## 2. 걷기 시트 4x3 (실험용)
+
+형식: 4열(걷기 프레임) x 3행. 1행 앞모습(화면 쪽으로 걸음), 2행 옆모습(**오른쪽**을 보고 걸음), 3행 뒷모습.
+왼쪽으로 걸을 때는 하객 화면이 옆모습을 좌우 반전해서 쓴다. `examples/*-sprite.preview.png` 참고.
+
+두 가지 방법이 있다. 둘 다 해 보고 나은 쪽을 쓴다 (하객용 걷기 생성기를 무엇으로 할지 정하는 실험이기도 하다).
+
+**A. Gemini (AI Studio, 1장 약 $0.03)**: 1단계에서 고른 정면 그림을 올리고 아래 프롬프트.
+한 장 안에 12칸을 그리게 해서 프레임끼리 비슷하게 나오지만, 칸이 어긋나거나 캐릭터가 조금씩 달라질 수 있다.
+
+```
+Using this exact character, draw a walking sprite sheet as ONE image.
+- A grid of 4 columns and 3 rows, all cells the same size, the character the same size in every cell.
+- Row 1: walking toward the viewer (front view). Row 2: walking to the RIGHT (side view). Row 3: walking away (back view).
+- The 4 columns are the walk cycle: standing, left foot forward, standing, right foot forward.
+- Feet on the same baseline in every cell. Keep the same outfit, colors and pixel art style.
+- Background: plain solid magenta (#FF00FF) everywhere. No grid lines, no borders, no text, no shadow.
+```
+
+**B. PixelLab (유료)**: 정면 픽셀 캐릭터를 방향별로 돌리고 걷기 애니메이션을 만드는 전용 도구다.
+결과가 방향별 따로 나오면 4x3 한 장으로 이어 붙여야 한다 (필요하면 스크립트를 만든다).
+
+## 3. 형식 바꾸기 (convert.py)
+
+`wedding-backend` 폴더에서:
+
+```bash
+python tools/character-art/convert.py front tools/character-art/work/groom-gemini.png tools/character-art/work/groom.png
+python tools/character-art/convert.py sheet tools/character-art/work/groom-sheet-gemini.png tools/character-art/work/groom-sprite.png
+```
+
+결과 옆에 2배로 키운 `*.preview.png` 가 생긴다. 체크무늬 위라 투명한 곳과 테두리를 확인하기 쉽다.
+
+- `front`: 서버의 `ImagePostProcessor.candidate` 와 같은 순서와 규칙 (축소 필터 구현만 조금 달라 픽셀까지 같지는 않다).
+  배경 지우기 → 갇힌 배경 지우기 → 가장자리 마젠타 번짐 빼기 → 캐릭터만 자르기 → 192x192 바닥 가운데로 부드럽게 축소.
+  64px 진짜 도트로 줄이면 AI 그림의 얼굴이 깨져서, 휴대폰 화면 밀도에 맞는 192px 로 AI 그림이 그대로 작아진 모습을 만든다.
+  JPG 로 받은 그림도 된다 (가장자리 번짐은 3번이 처리).
+- `sheet`: 배경을 지운 뒤 4x3 으로 나누고, **모든 칸에 같은 자르기 영역과 같은 배율**을 쓴다.
+  칸마다 따로 자르면 프레임마다 크기와 위치가 달라져 걸을 때 덜덜 떨린다.
+- 규칙은 `docs/ARCHITECTURE.md` 의 "후처리: ImagePostProcessor" 와 같다. Java 쪽 규칙을 바꾸면 여기도 같이 바꾼다.
+
+## 4. 적용
+
+- **신랑·신부**: 정지 그림(192px)만 쓴다. 아직 넣을 기능이 없다. 그림을 먼저 만들어 두고, 화면 어디에 어떻게 세울지는 그다음에 정한다.
