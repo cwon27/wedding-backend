@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ ! -f \"${CLAUDE_PROJECT_DIR}/.claude/hooks/docs-stale.sh\" ] || bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/docs-stale.sh\"",
+            "timeout": 10,
+            "statusMessage": "docs 신선도 확인"
+          }
+        ]
+      }
+    ]
+  }
+}
