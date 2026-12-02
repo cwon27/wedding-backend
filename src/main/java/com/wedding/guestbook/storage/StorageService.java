@@ -11,6 +11,9 @@ public interface StorageService {
 
 	byte[] get(String key);
 
+	/** 없으면 아무것도 하지 않는다. 예: 후보를 다 만든 뒤 원본 사진 삭제 */
+	void delete(String key);
+
 	/** 브라우저가 이미지를 받아갈 수 있는 주소 */
 	String publicUrl(String key);
 }

@@ -6,8 +6,6 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.util.List;
-import java.util.stream.IntStream;
 
 import javax.imageio.ImageIO;
 
@@ -23,8 +21,8 @@ public class FakeImageGenerator implements CandidateGenerator, SpriteSheetGenera
 			new Color(0xFFB74D) };
 
 	@Override
-	public List<byte[]> generateCandidates(byte[] photo, String photoMimeType) {
-		return IntStream.range(0, CANDIDATE_COUNT).mapToObj(i -> png(drawPerson(COLORS[i], 0))).toList();
+	public byte[] generateCandidate(byte[] photo, String photoMimeType, int slot) {
+		return png(drawPerson(COLORS[slot % COLORS.length], 0));
 	}
 
 	@Override

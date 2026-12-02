@@ -3,13 +3,20 @@ package com.wedding.guestbook.character;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.wedding.guestbook.generation.CandidateGenerator;
 import com.wedding.guestbook.generation.ImagePostProcessor;
+import com.wedding.guestbook.generation.PhotoRejectedException;
 import com.wedding.guestbook.generation.SpriteSheetGenerator;
 import com.wedding.guestbook.storage.StorageService;
 
@@ -18,41 +25,77 @@ import lombok.RequiredArgsConstructor;
 /**
  * 대기열 워커가 꺼낸 작업을 실제로 처리한다.
  * 이미지 생성(오래 걸림)은 트랜잭션 밖에서 하고, 결과 저장만 짧은 트랜잭션으로 묶는다.
+ *
+ * <p>돈 아끼기 규칙: 후보는 칸(slot)마다 따로 만들고 성공한 장은 바로 저장한다.
+ * 재시도할 때는 저장되지 않은 칸만 다시 만든다.
  */
 @Component
 @RequiredArgsConstructor
 public class CharacterGenerationProcessor {
 
-	private final GuestCharacterRepository characters;
-	private final CharacterCandidateRepository candidates;
+	/** 다시 만들기가 없어서 후보는 항상 한 회차(0)뿐이다 */
+	private static final short ROUND = 0;
 	private static final Map<String, String> MIME_TYPES = Map.of(
 			"jpg", "image/jpeg", "png", "image/png", "webp", "image/webp");
 
+	private final GuestCharacterRepository characters;
+	private final CharacterCandidateRepository candidates;
 	private final CandidateGenerator candidateGenerator;
 	private final SpriteSheetGenerator spriteSheetGenerator;
 	private final ImagePostProcessor postProcessor;
 	private final StorageService storage;
 	private final TransactionTemplate tx;
+	private final ExecutorService generationExecutor;
 
-	/** 사진 → 후보 4장 저장 → 상태 CHOOSING */
+	/**
+	 * 사진 → 빠진 칸의 후보를 동시에 만들어 한 장씩 저장 → 다 모이면 CHOOSING.
+	 *
+	 * @throws PhotoRejectedException 후보가 한 장도 없는데 AI 가 모두 거절한 경우 (워커가 재시도하지 않음)
+	 * @throws IllegalStateException  일시적 오류로 빠진 칸이 남은 경우 (워커가 재시도, 성공한 장은 이미 저장됨)
+	 */
 	public void generateCandidates(UUID characterId) {
 		GuestCharacter character = load(characterId);
-		int round = 0; // 다시 만들기가 없어서 후보는 항상 한 회차뿐이다
-		String photoKey = character.getPhotoKey();
-		List<byte[]> images = candidateGenerator.generateCandidates(storage.get(photoKey), mimeTypeOf(photoKey));
+		Set<Integer> done = savedSlots(characterId);
+		List<Integer> missing = IntStream.range(0, CandidateGenerator.CANDIDATE_COUNT)
+				.filter(slot -> !done.contains(slot))
+				.boxed()
+				.toList();
 
-		List<CharacterCandidate> saved = new ArrayList<>();
-		for (int slot = 0; slot < images.size(); slot++) {
-			String key = "characters/%s/candidates/%d-%d.png".formatted(characterId, round, slot);
-			storage.put(key, postProcessor.candidate(images.get(slot)), "image/png");
-			saved.add(new CharacterCandidate(characterId, round, slot, key));
+		List<RuntimeException> failures = new ArrayList<>();
+		if (!missing.isEmpty()) {
+			String photoKey = character.getPhotoKey();
+			byte[] photo = storage.get(photoKey);
+			String mimeType = mimeTypeOf(photoKey);
+
+			// 빠진 칸을 동시에 만든다. 칸마다 성공하는 즉시 저장해서, 다른 칸이 실패해도 돈 들인 장은 남는다
+			List<CompletableFuture<Void>> calls = missing.stream()
+					.map(slot -> CompletableFuture.runAsync(
+							() -> createCandidate(characterId, slot, photo, mimeType), generationExecutor))
+					.toList();
+			for (CompletableFuture<Void> call : calls) {
+				try {
+					call.join();
+				}
+				catch (CompletionException e) {
+					failures.add(e.getCause() instanceof RuntimeException cause ? cause : e);
+				}
+			}
 		}
 
-		tx.executeWithoutResult(status -> {
-			candidates.deleteRound(characterId, (short) round);
-			candidates.saveAll(saved);
-			load(characterId).candidatesReady();
-		});
+		int saved = done.size() + missing.size() - failures.size();
+		boolean allRejected = !failures.isEmpty() && failures.stream().allMatch(PhotoRejectedException.class::isInstance);
+
+		if (failures.isEmpty() || (allRejected && saved > 0)) {
+			// 다 모였거나, 빠진 칸은 거절이라 다시 해도 안 되는 경우 → 있는 후보로 고르게 한다
+			candidatesReady(characterId);
+			return;
+		}
+		if (allRejected) {
+			throw new PhotoRejectedException("후보 %d장 모두 거절: %s".formatted(failures.size(), failures.getFirst().getMessage()));
+		}
+		throw new IllegalStateException("후보 %d장 중 %d장 실패 (성공한 %d장은 저장됨): %s".formatted(
+				CandidateGenerator.CANDIDATE_COUNT, failures.size(), saved, failures.getFirst().getMessage()),
+				failures.getFirst());
 	}
 
 	/** 선택한 캐릭터 → 걷기 스프라이트시트 저장 → 상태 COMPLETE */
@@ -66,9 +109,54 @@ public class CharacterGenerationProcessor {
 				.spriteReady(key, ImagePostProcessor.SPRITE_COLUMNS, ImagePostProcessor.SPRITE_ROWS));
 	}
 
-	/** 재시도 횟수를 다 쓴 경우 */
-	public void markFailed(UUID characterId) {
-		tx.executeWithoutResult(status -> characters.findById(characterId).ifPresent(GuestCharacter::generationFailed));
+	/**
+	 * 워커가 작업을 포기했을 때 (재시도를 다 썼거나 사진 거절).
+	 * 후보 단계인데 한 장이라도 저장돼 있으면 실패 대신 그걸로 고르게 한다 — 돈 들인 결과를 버리지 않는다.
+	 */
+	public void giveUp(UUID characterId, FailureReason reason) {
+		String photoToDelete = tx.execute(status -> {
+			GuestCharacter character = characters.findById(characterId).orElse(null);
+			if (character == null) {
+				return null;
+			}
+			if (character.getStatus() == CharacterStatus.PENDING_CANDIDATES && !savedSlots(characterId).isEmpty()) {
+				character.candidatesReady();
+				return character.detachPhoto();
+			}
+			character.generationFailed(reason);
+			// 거절된 사진은 다시 쓸 일이 없다. 일시적 오류면 같은 사진으로 다시 시도할 수 있게 남긴다
+			return reason == FailureReason.PHOTO_REJECTED ? character.detachPhoto() : null;
+		});
+		deletePhoto(photoToDelete);
+	}
+
+	private void createCandidate(UUID characterId, int slot, byte[] photo, String mimeType) {
+		byte[] image = postProcessor.candidate(candidateGenerator.generateCandidate(photo, mimeType, slot));
+		String key = "characters/%s/candidates/%d-%d.png".formatted(characterId, ROUND, slot);
+		storage.put(key, image, "image/png");
+		tx.executeWithoutResult(status -> candidates.save(new CharacterCandidate(characterId, ROUND, slot, key)));
+	}
+
+	/** 후보가 준비됨 → CHOOSING. 원본 사진은 더 필요 없어서 지운다 (스프라이트는 고른 후보로 만든다) */
+	private void candidatesReady(UUID characterId) {
+		String photoKey = tx.execute(status -> {
+			GuestCharacter character = load(characterId);
+			character.candidatesReady();
+			return character.detachPhoto();
+		});
+		deletePhoto(photoKey);
+	}
+
+	private Set<Integer> savedSlots(UUID characterId) {
+		return candidates.findByCharacterIdAndRoundOrderBySlot(characterId, ROUND).stream()
+				.map(c -> (int) c.getSlot())
+				.collect(Collectors.toSet());
+	}
+
+	private void deletePhoto(String key) {
+		if (key != null) {
+			storage.delete(key);
+		}
 	}
 
 	/** 저장할 때 붙인 확장자(characters/{id}/photo.jpg)로 사진 형식을 알아낸다 */

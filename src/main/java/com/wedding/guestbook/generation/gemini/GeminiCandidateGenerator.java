@@ -3,16 +3,13 @@ package com.wedding.guestbook.generation.gemini;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.Executor;
-import java.util.stream.IntStream;
 
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 
 import com.wedding.guestbook.config.AppProperties;
 import com.wedding.guestbook.generation.CandidateGenerator;
+import com.wedding.guestbook.generation.PhotoRejectedException;
 
 /**
  * Gemini(Nano Banana) 로 하객 사진 → 정면 픽셀 캐릭터 후보 4장.
@@ -20,8 +17,8 @@ import com.wedding.guestbook.generation.CandidateGenerator;
  * <p>API: POST /v1beta/interactions — 텍스트 프롬프트와 사진을 input 배열로 보내면
  * 응답의 steps[].content[] 에 base64 이미지가 담겨 온다.
  *
- * <p>한 번 호출에 이미지 1장이 나오므로 4번 호출한다. 순서대로 부르면 4배 오래 걸려서
- * executor 로 동시에 보낸다 (운영: 가상 스레드, 테스트: 순서대로 실행).
+ * <p>한 번 호출에 이미지 1장. 4장을 동시에 부르는 일은 CharacterGenerationProcessor 가 한다
+ * (칸마다 따로 저장해야 일부 실패 때 성공한 장을 버리지 않는다).
  */
 public class GeminiCandidateGenerator implements CandidateGenerator {
 
@@ -42,33 +39,21 @@ public class GeminiCandidateGenerator implements CandidateGenerator {
 
 	private final RestClient http;
 	private final AppProperties.Gemini props;
-	private final Executor executor;
 
 	/**
 	 * @param http 기본 주소(https://generativelanguage.googleapis.com)와 타임아웃이 설정된 클라이언트
 	 */
-	public GeminiCandidateGenerator(RestClient http, AppProperties.Gemini props, Executor executor) {
+	public GeminiCandidateGenerator(RestClient http, AppProperties.Gemini props) {
 		if (props.apiKey() == null || props.apiKey().isBlank()) {
 			throw new IllegalStateException("app.generation.candidates=gemini 이면 GEMINI_API_KEY 가 필요합니다");
 		}
 		this.http = http;
 		this.props = props;
-		this.executor = executor;
 	}
 
 	@Override
-	public List<byte[]> generateCandidates(byte[] photo, String photoMimeType) {
-		String photoBase64 = Base64.getEncoder().encodeToString(photo);
-		List<CompletableFuture<byte[]>> calls = IntStream.range(0, CANDIDATE_COUNT)
-				.mapToObj(i -> CompletableFuture.supplyAsync(() -> generateOne(photoBase64, photoMimeType), executor))
-				.toList();
-		try {
-			return calls.stream().map(CompletableFuture::join).toList();
-		}
-		catch (CompletionException e) {
-			// 하나라도 실패하면 작업 전체를 실패로 처리 → 워커가 재시도한다
-			throw e.getCause() instanceof RuntimeException cause ? cause : e;
-		}
+	public byte[] generateCandidate(byte[] photo, String photoMimeType, int slot) {
+		return generateOne(Base64.getEncoder().encodeToString(photo), photoMimeType);
 	}
 
 	private byte[] generateOne(String photoBase64, String photoMimeType) {
@@ -95,7 +80,7 @@ public class GeminiCandidateGenerator implements CandidateGenerator {
 		return Base64.getDecoder().decode(lastImage(response));
 	}
 
-	/** 응답에서 마지막 이미지 블록을 찾는다. 안전 정책 등으로 이미지가 없으면 예외 */
+	/** 응답에서 마지막 이미지 블록을 찾는다. 안전 정책 등으로 이미지가 없으면 사진 거절 예외 */
 	private static String lastImage(InteractionResponse response) {
 		String found = null;
 		if (response != null && response.steps() != null) {
@@ -111,7 +96,8 @@ public class GeminiCandidateGenerator implements CandidateGenerator {
 			}
 		}
 		if (found == null) {
-			throw new IllegalStateException("Gemini 응답에 이미지가 없습니다 (안전 정책으로 거절됐을 수 있음)");
+			// 오류 없이 글만 돌아오는 경우: 대부분 안전 정책 거절이라 같은 사진으로는 다시 해도 안 된다
+			throw new PhotoRejectedException("Gemini 응답에 이미지가 없습니다 (안전 정책으로 거절됐을 수 있음)");
 		}
 		return found;
 	}

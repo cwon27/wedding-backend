@@ -1,5 +1,6 @@
 package com.wedding.guestbook.generation;
 
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import org.springframework.context.annotation.Bean;
@@ -28,11 +29,19 @@ public class GenerationConfig {
 				JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory();
 				requestFactory.setReadTimeout(gemini.timeout()); // 이미지 생성은 수십 초 걸릴 수 있다
 				RestClient http = restClientBuilder.baseUrl(GEMINI_BASE_URL).requestFactory(requestFactory).build();
-				// 가상 스레드: 응답을 기다리는 동안 OS 스레드를 붙잡지 않아서 동시 호출에 적합하다
-				yield new GeminiCandidateGenerator(http, gemini, Executors.newVirtualThreadPerTaskExecutor());
+				yield new GeminiCandidateGenerator(http, gemini);
 			}
 			default -> throw new IllegalStateException("알 수 없는 후보 생성기: " + props.generation().candidates());
 		};
+	}
+
+	/**
+	 * 후보 4장을 동시에 만들 때 쓴다 (CharacterGenerationProcessor).
+	 * 가상 스레드: AI 응답을 기다리는 동안 OS 스레드를 붙잡지 않아서 "외부 API 대기" 작업에 적합하다.
+	 */
+	@Bean(destroyMethod = "close")
+	ExecutorService generationExecutor() {
+		return Executors.newVirtualThreadPerTaskExecutor();
 	}
 
 	@Bean

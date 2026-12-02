@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.wedding.guestbook.character.CharacterGenerationProcessor;
+import com.wedding.guestbook.character.FailureReason;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,13 +42,20 @@ public class GenerationWorker {
 			log.info("생성 완료 job={} type={} character={}", job.getId(), job.getType(), job.getCharacterId());
 		}
 		catch (RuntimeException e) {
-			log.warn("생성 작업 실패 job={} attempt={}", job.getId(), job.getAttempts(), e);
+			// 사진 거절은 같은 사진으로 다시 해도 소용없어서 재시도하지 않는다. 그 밖의 오류는 일시적일 수 있어 재시도
+			boolean rejected = e instanceof PhotoRejectedException;
+			log.warn("생성 작업 실패 job={} attempt={} rejected={}", job.getId(), job.getAttempts(), rejected, e);
 			boolean gaveUp = Boolean.TRUE.equals(tx.execute(status -> jobs.findById(job.getId()).map(j -> {
-				j.fail(e.getMessage());
+				if (rejected) {
+					j.reject(e.getMessage());
+				}
+				else {
+					j.fail(e.getMessage());
+				}
 				return j.isFailed();
 			}).orElse(false)));
 			if (gaveUp) {
-				processor.markFailed(job.getCharacterId());
+				processor.giveUp(job.getCharacterId(), rejected ? FailureReason.PHOTO_REJECTED : FailureReason.SERVICE_ERROR);
 			}
 		}
 	}

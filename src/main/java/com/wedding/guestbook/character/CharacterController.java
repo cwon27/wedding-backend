@@ -106,6 +106,16 @@ public class CharacterController {
 		return mine(deviceId);
 	}
 
+	/**
+	 * 실패한 뒤 다시 만들기 (기기당 2번). photo 는 선택: 새 사진이면 그걸로, 없으면 남은 사진(또는 고른 후보)으로.
+	 * 선택(/me/choose)처럼 "내 캐릭터에 하는 동작" 이라 /me 아래 동사로 둔다.
+	 */
+	@PostMapping(value = "/me/retry", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+	public MyCharacterResponse retry(@DeviceId String deviceId, @RequestPart(required = false) MultipartFile photo) {
+		service.retry(deviceId, photo);
+		return mine(deviceId);
+	}
+
 	/** 후보 선택 → 걷기 스프라이트시트 생성 대기열에 등록 */
 	@PostMapping("/me/choose")
 	public MyCharacterResponse choose(@DeviceId String deviceId, @RequestBody ChooseRequest request) {

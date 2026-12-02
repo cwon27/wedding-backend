@@ -79,6 +79,13 @@ public class GenerationJob {
 		finishedAt = OffsetDateTime.now();
 	}
 
+	/** 사진 거절: 같은 사진으로 다시 해도 소용없어서 시도 횟수가 남아도 바로 FAILED */
+	void reject(String message) {
+		error = message;
+		status = Status.FAILED;
+		finishedAt = OffsetDateTime.now();
+	}
+
 	/**
 	 * 처리 도중 서버가 꺼져 RUNNING 으로 남은 작업. 실패 1회로 보고 fail 과 같은 규칙을 적용한다.
 	 * (start() 에서 이미 시도 횟수를 올렸으므로, 계속 꺼지는 작업도 결국 FAILED 로 끝난다)

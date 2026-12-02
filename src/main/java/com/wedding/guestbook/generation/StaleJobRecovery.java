@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.wedding.guestbook.character.CharacterGenerationProcessor;
+import com.wedding.guestbook.character.FailureReason;
 import com.wedding.guestbook.config.AppProperties;
 
 import lombok.RequiredArgsConstructor;
@@ -53,7 +54,7 @@ public class StaleJobRecovery {
 
 		// 재시도 횟수를 다 쓴 작업은 캐릭터도 실패 처리해서 하객 화면이 "실패" 를 보여주게 한다
 		for (GenerationJob job : gaveUp) {
-			processor.markFailed(job.getCharacterId());
+			processor.giveUp(job.getCharacterId(), FailureReason.SERVICE_ERROR);
 		}
 	}
 }

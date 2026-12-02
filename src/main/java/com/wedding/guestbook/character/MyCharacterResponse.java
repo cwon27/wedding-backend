@@ -15,7 +15,9 @@ public record MyCharacterResponse(
 		List<Candidate> candidates,
 		Long queuePosition,
 		String imageUrl,
-		CharacterResponse.Sprite sprite) {
+		CharacterResponse.Sprite sprite,
+		String failureReason, // 실패했을 때만: photo_rejected | service_error
+		int retriesLeft) {    // 실패 후 다시 만들 수 있는 남은 횟수
 
 	public record Candidate(long id, String url) {
 	}
@@ -32,6 +34,8 @@ public record MyCharacterResponse(
 						.toList(),
 				service.queuePosition(c),
 				base.imageUrl(),
-				base.sprite());
+				base.sprite(),
+				c.getFailureReason() == null ? null : c.getFailureReason().name().toLowerCase(Locale.ROOT),
+				c.retriesLeft());
 	}
 }

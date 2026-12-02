@@ -15,11 +15,10 @@ class FakeImageGeneratorTest {
 	private final FakeImageGenerator generator = new FakeImageGenerator();
 
 	@Test
-	void 후보는_4장_64px() throws IOException {
-		var candidates = generator.generateCandidates(new byte[0], "image/jpeg");
+	void 후보는_한_장씩_64px() throws IOException {
+		byte[] candidate = generator.generateCandidate(new byte[0], "image/jpeg", 0);
 
-		assertThat(candidates).hasSize(CandidateGenerator.CANDIDATE_COUNT);
-		BufferedImage first = ImageIO.read(new ByteArrayInputStream(candidates.getFirst()));
+		BufferedImage first = ImageIO.read(new ByteArrayInputStream(candidate));
 		assertThat(first.getWidth()).isEqualTo(64);
 		assertThat(first.getHeight()).isEqualTo(64);
 	}

@@ -4,7 +4,7 @@ title: Naming conventions
 description: 한 개념에는 영문 식별자 하나 — DB · JSON · URL · 타입이 같은 어근을 쓰고, 표기법만 계층마다 다르다. 프론트 레포도 이 문서를 따른다.
 tags: [naming, conventions, database, api]
 status: draft
-generated: { by: claude-code/opus-5.5, at: 2026-12-02T00:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-02T02:00:00Z }
 sources:
   - { id: migrations, resource: ../../src/main/resources/db/migration/, title: 테이블 정의 }
   - { id: character-controller, resource: ../../src/main/java/com/wedding/guestbook/character/CharacterController.java, title: API 경로 }
@@ -47,7 +47,8 @@ guest_character  ↔  guestCharacter / Character  ↔  /api/characters  ↔  Gue
 |---|---|---|
 | 접두사 | `/api` | |
 | 경로 | 복수형 리소스 | `GET /api/characters` |
-| 나 자신 (기기 쿠키 기준) | `/me/...` | `GET /api/characters/me`, `POST /api/characters/me/choose` |
+| 나 자신 (기기 쿠키 기준) | `/me/...` | `GET /api/characters/me` |
+| 내 캐릭터에 하는 동작 | `POST /me/{동사}` | `POST /api/characters/me/choose`, `POST /api/characters/me/retry` |
 | 부모에 하나뿐인 값 | 단수, `PUT` | `PUT /api/characters/me/preset` |
 | 같은 리소스를 만드는 다른 방법 | 경로를 나누지 않고 본문 형식으로 구분 | `POST /api/characters` (multipart: 사진 / JSON: 기본 캐릭터) |
 | JSON 필드 | camelCase | `imageUrl`, `queuePosition`, `syncCursor` |
@@ -55,7 +56,8 @@ guest_character  ↔  guestCharacter / Character  ↔  /api/characters  ↔  Gue
 | 파일 주소 (응답) | `_key` 가 아니라 `Url` | `imageUrl` = `/files/...` |
 | 에러 응답 | `{ code, message }`, code 는 UPPER_SNAKE | `ALREADY_CREATED`, `GUESTBOOK_FULL` |
 
-에러 코드 접두사: 없음/잘못됨은 `NO_` · `INVALID_`, 상태가 안 맞으면 `NOT_{기대한 상태}` (`NOT_CHOOSING`, `NOT_FAILED`).
+에러 코드 접두사: 없음/잘못됨은 `NO_` · `INVALID_`, 상태가 안 맞으면 `NOT_{기대한 상태}` (`NOT_CHOOSING`, `NOT_FAILED`),
+꼭 있어야 하는 값이 빠지면 `{값}_REQUIRED` (`PHOTO_REQUIRED`). 횟수를 다 쓰면 `NO_{무엇}_LEFT` (`NO_RETRIES_LEFT`).
 
 # 파일
 
@@ -75,6 +77,8 @@ guest_character  ↔  guestCharacter / Character  ↔  /api/characters  ↔  Gue
 | 후보 이미지 | candidate | `character_candidate` | `candidates` (응답 필드) |
 | 기본 캐릭터 | preset | `guest_character.preset` | `/api/characters/presets` |
 | 이미지 생성 작업 | generationJob | `generation_job` | — |
+| 실패 이유 | failureReason | `guest_character.failure_reason` | `failureReason` (응답 필드) |
+| 실패 후 다시 만들기 | retry | `guest_character.retry_count` | `/api/characters/me/retry`, `retriesLeft` |
 | 걷기 스프라이트시트 | spriteSheet / sprite | `sprite_key` | `sprite.url` (응답 필드) |
 | 축하 메시지 (말풍선) | dialogue | `dialogue` | `dialogue` |
 | 기기 ID | deviceId | `device_id` | 쿠키 `wg_device` |

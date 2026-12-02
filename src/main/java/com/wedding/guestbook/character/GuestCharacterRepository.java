@@ -29,4 +29,17 @@ public interface GuestCharacterRepository extends JpaRepository<GuestCharacter, 
 			where c.id = :id and c.status = :from
 			""")
 	int choose(UUID id, String imageKey, CharacterStatus from, CharacterStatus to, OffsetDateTime now);
+
+	/**
+	 * 실패 후 다시 만들기. FAILED 이고 횟수가 남았을 때 한 번만 성공한다 (버튼 연타해도 작업이 하나만 생긴다).
+	 * clearAutomatically: 이 UPDATE 뒤에 같은 캐릭터를 다시 읽으면 바뀐 값을 보게 한다.
+	 */
+	@Modifying(clearAutomatically = true, flushAutomatically = true)
+	@Query("""
+			update GuestCharacter c
+			set c.status = :to, c.failureReason = null, c.retryCount = c.retryCount + 1, c.updatedAt = :now
+			where c.id = :id and c.status = com.wedding.guestbook.character.CharacterStatus.FAILED
+			  and c.retryCount < :maxRetries
+			""")
+	int startRetry(UUID id, CharacterStatus to, int maxRetries, OffsetDateTime now);
 }

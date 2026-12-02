@@ -44,4 +44,15 @@ class GenerationJobTest {
 
 		assertThat(job.isFailed()).isTrue();
 	}
+
+	@Test
+	void 사진_거절은_시도가_남아도_재시도하지_않고_바로_FAILED() {
+		job.start();
+
+		job.reject("안전 정책으로 거절");
+
+		assertThat(job.isFailed()).isTrue();
+		assertThat(job.getAttempts()).isEqualTo(1);
+		assertThat(job.getError()).contains("거절");
+	}
 }

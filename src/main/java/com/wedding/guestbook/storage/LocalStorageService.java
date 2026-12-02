@@ -37,6 +37,16 @@ public class LocalStorageService implements StorageService, WebMvcConfigurer {
 		}
 	}
 
+	@Override
+	public void delete(String key) {
+		try {
+			Files.deleteIfExists(resolve(key));
+		}
+		catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
 	/** 상대 경로로 내려서 프론트 개발 서버 프록시(/files → 백엔드)를 그대로 탄다 */
 	@Override
 	public String publicUrl(String key) {

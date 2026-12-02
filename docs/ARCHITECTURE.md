@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-02T00:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-02T02:00:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 · 기본 캐릭터 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -185,6 +185,7 @@ create table guest_character (
 
 - `V2__seed_guestbook.sql`: 방명록 데이터(문형준 ♥ 김채송, 2027-04-10 11:00 KST)
 - `V3__preset_characters_and_no_regeneration.sql`: `regen_count` 컬럼 삭제, `preset` 컬럼 추가.
+- `V4__failure_reason_and_retry.sql`: `failure_reason`(실패 이유), `retry_count`(실패 후 다시 만들기 횟수) 추가.
   V1 의 `regen_count` 줄을 지우는 대신 새 파일을 만든 이유가 위 규칙이다.
 - Supabase 의 "automatic RLS" 옵션이 public 스키마에 함수(`rls_auto_enable`)를 만들어 두어 Flyway 가 "비어 있지 않은 DB" 라며 멈췄다.
   `baseline-on-migrate: true` + `baseline-version: 0` 으로 "현재 상태를 버전 0 으로 보고 V1 부터 실행" 하게 했다.
@@ -223,12 +224,24 @@ public interface GuestCharacterRepository extends JpaRepository<GuestCharacter, 
 
 ```
 사진으로 만들기:
-PENDING_CANDIDATES ──(워커: 후보 4장)──▶ CHOOSING ──(하객 선택)──▶ PENDING_SPRITE ──(워커: 걷기 시트)──▶ COMPLETE
-        │                                                      │                                       ▲
-        └───────────(워커 재시도 3번 다 실패)──▶ FAILED ◀────────┘                                       │
-                                                  └──(하객이 기본 캐릭터를 고름)────────────────────────┤
-기본 캐릭터로 만들기: ─────────────────────────────────────────────────────────────────────────────────┘
+PENDING_CANDIDATES ──(워커: 후보)──▶ CHOOSING ──(하객 선택)──▶ PENDING_SPRITE ──(워커: 걷기 시트)──▶ COMPLETE
+        │                                                        │
+        └──── 사진 거절 / 재시도 3번 실패 ──▶ FAILED ◀─────────────┘
+
+FAILED ──(다시 만들기, 기기당 2번)──▶ PENDING_CANDIDATES 또는 PENDING_SPRITE (실패한 단계로 돌아감)
+FAILED ──(기본 캐릭터 고름)──────────▶ COMPLETE
+
+기본 캐릭터로 만들기: ────────────────▶ COMPLETE (바로)
 ```
+
+FAILED 에는 이유(`failure_reason`)가 붙는다. 하객 화면은 이 값으로 안내와 버튼을 고른다.
+
+| 이유 | 언제 | 다시 만들기 |
+|---|---|---|
+| `PHOTO_REJECTED` | AI 가 사진을 거절 (응답에 이미지 없음, 대부분 안전 정책) | 같은 사진은 소용없어서 **새 사진 필수** |
+| `SERVICE_ERROR` | 시간 초과, 요청 몰림, AI 서버 오류로 재시도 3번 다 실패 | 같은 사진으로 다시 (원하면 새 사진도 가능) |
+
+후보 단계에서 포기했더라도 **후보가 한 장이라도 저장돼 있으면 FAILED 가 아니라 CHOOSING** 으로 보낸다. 돈 들인 결과를 버리지 않는다.
 
 ---
 
@@ -278,6 +291,7 @@ IP 차단(식장 와이파이를 같이 씀)이나 브라우저 지문(같은 �
 | `GET /api/characters/presets` | 기본 캐릭터 목록 (id, 이름, 이미지 주소) |
 | `PUT /api/characters/me/preset` | AI 생성이 실패(FAILED)한 하객이 기본 캐릭터로 입장 |
 | `POST /api/characters/me/choose` | 후보 선택 → 걷기 시트 생성 작업 등록 |
+| `POST /api/characters/me/retry` (multipart, photo 선택) | 실패한 뒤 다시 만들기 (기기당 2번) |
 
 **같은 주소, 다른 본문**: 사진으로 만들기와 기본 캐릭터로 만들기는 둘 다 "캐릭터를 하나 만든다" 라서 같은 `POST /api/characters` 다.
 스프링은 요청의 `Content-Type` 을 보고 메서드를 고른다.
@@ -362,6 +376,26 @@ WHERE 가 맞지 않아 0 줄이 바뀌고, 작업은 하나만 생긴다.
 
 (예전에는 "다시 만들기 1회" 도 같은 방식이었는데, 기능을 빼면서 `regen_count` 컬럼과 API 를 지웠다.)
 
+### 실패 후 다시 만들기: retry()
+
+```java
+if (character.retriesLeft() == 0) throw conflict("NO_RETRIES_LEFT", ...);           // 기기당 2번
+boolean spriteStage = character.getImageKey() != null;                              // 후보를 이미 골랐나
+if (!spriteStage && !newPhoto && character.getPhotoKey() == null)
+    throw badRequest("PHOTO_REQUIRED", ...);                                        // 거절된 사진은 지워져 있다
+characters.startRetry(id, to, MAX_RETRIES, now);                                    // 조건부 UPDATE (연타 방지)
+if (newPhoto) { candidates.deleteRound(...); storage.put(새 사진); ... }             // 다른 사진이면 처음부터
+jobs.save(queue(id, spriteStage ? SPRITE : CANDIDATES));
+```
+
+- **걷기 시트 단계 실패**: 고른 후보가 있으니 걷기 시트만 다시 만든다. 사진은 쓰지 않는다.
+- **후보 단계, 같은 사진**: 이미 저장된 후보 칸은 그대로 두고 빠진 칸만 만든다 (아래 처리기 참고).
+- **후보 단계, 새 사진**: 이전 사진의 후보와 섞이면 안 되니 후보를 지우고 처음부터 만든다.
+- 횟수 검사(`retry_count < 2`)와 상태 검사(`FAILED`)를 UPDATE 의 WHERE 에 넣어, 두 요청이 동시에 와도 하나만 성공한다.
+  실제로 두 번 동시에 보내 200 / 409 를 확인했다.
+- `@Modifying(clearAutomatically = true)`: UPDATE 쿼리는 JPA 가 메모리에 들고 있는 엔티티를 바꾸지 않는다.
+  이 옵션으로 메모리를 비워서, 바로 뒤에 같은 캐릭터를 다시 읽으면 DB 의 새 값을 보게 한다.
+
 ### 응답 DTO
 
 엔티티를 그대로 내보내지 않고 `CharacterResponse`, `MyCharacterResponse` record 로 바꾼다.
@@ -369,6 +403,7 @@ WHERE 가 맞지 않아 0 줄이 바뀌고, 작업은 하나만 생긴다.
 - `deviceId` 처럼 밖으로 나가면 안 되는 값이 있다.
 - DB 구조가 바뀌어도 API 응답 모양을 유지할 수 있다.
 - 상태를 `"choosing"` 처럼 소문자로, 저장소 키를 브라우저가 쓸 주소(`/files/...`)로 바꾼다.
+- 실패하면 `failureReason`(`photo_rejected` | `service_error`)과 `retriesLeft`(남은 다시 만들기 횟수)를 같이 준다.
 
 ---
 
@@ -404,7 +439,9 @@ public void poll() {
         // ③ 짧은 트랜잭션: 완료 표시
         tx.executeWithoutResult(status -> jobs.findById(job.getId()).ifPresent(GenerationJob::finish));
     } catch (RuntimeException e) {
-        // 시도 횟수가 남았으면 다시 QUEUED, 3번 다 실패하면 FAILED + 캐릭터도 FAILED
+        // 사진 거절(PhotoRejectedException): 재시도해도 결과가 같아서 바로 FAILED (돈 아끼기)
+        // 그 밖의 오류: 시도 횟수가 남았으면 다시 QUEUED, 3번 다 실패하면 FAILED
+        // 포기하면 processor.giveUp(캐릭터, PHOTO_REJECTED | SERVICE_ERROR)
     }
 }
 ```
@@ -452,21 +489,47 @@ for (GenerationJob job : stale) job.recoverStale();                 // = fail("�
 
 ### 처리기: CharacterGenerationProcessor
 
+**돈 아끼기가 핵심이다.** 후보는 칸(slot)마다 따로 만들고, 성공한 장은 다른 칸의 실패와 상관없이 바로 저장한다.
+
 ```java
-List<byte[]> images = candidateGenerator.generateCandidates(storage.get(photoKey), mimeTypeOf(photoKey));  // AI 호출
-for (slot ...) storage.put(key, postProcessor.candidate(images.get(slot)), "image/png");               // 후처리 후 저장
-tx.executeWithoutResult(status -> {
-    candidates.deleteRound(characterId, round);   // 재시도라면 이전에 일부만 저장된 후보 정리
-    candidates.saveAll(saved);
-    load(characterId).candidatesReady();          // → CHOOSING
-});
+Set<Integer> done = savedSlots(characterId);                       // 이미 저장된 칸 (재시도라면 일부가 있다)
+List<Integer> missing = 0~3 중 done 에 없는 칸;
+for (slot : missing) runAsync(() -> createCandidate(slot), generationExecutor);   // 빠진 칸만 동시에
+//   createCandidate: AI 1장 → 후처리 → 파일 저장 → 짧은 트랜잭션으로 후보 1줄 저장
+
+if (실패 없음 || (실패가 모두 거절 && 저장된 장 > 0)) candidatesReady();  // → CHOOSING, 원본 사진 삭제
+else if (모두 거절) throw new PhotoRejectedException(...);                // 워커: 재시도 없이 FAILED
+else throw new IllegalStateException(...);                               // 워커: 재시도 → 빠진 칸만 다시
 ```
+
+| 상황 | 결과 | 드는 비용 |
+|---|---|---|
+| 4장 모두 성공 | CHOOSING | 4장 |
+| 1장이 시간 초과 | 3장 저장, 재시도 때 1장만 다시 | 4장 + 1장 |
+| 1장만 거절 | 다시 하지 않고 3장으로 CHOOSING | 4장 |
+| 4장 모두 거절 | 바로 FAILED (PHOTO_REJECTED), 재시도 없음 | 4장 |
+| 재시도 3번 다 실패했지만 1장이라도 있음 | `giveUp` 이 CHOOSING 으로 보냄 | — |
+
+예전에는 4장을 한 번에 받아 1장만 실패해도 4장을 버리고 다시 만들었다. 하객 300명이면 차이가 쌓인다.
+
+**원본 사진은 다시 시도에 필요한 동안만 둔다** (개인정보).
+
+| 시점 | 원본 사진 |
+|---|---|
+| 업로드 | `characters/{id}/photo.jpg` 에 저장 (`photo_key`) |
+| 후보가 준비됨 (CHOOSING) | **삭제.** 걷기 시트는 고른 후보로 만들어서 사진이 필요 없다 |
+| 사진 거절로 실패 | **삭제.** 같은 사진은 다시 쓸 일이 없다 |
+| 일시적 오류로 실패 | 남김. 같은 사진으로 다시 시도할 수 있게 |
+| 실패 후 기본 캐릭터로 입장 | **삭제** |
+| 새 사진으로 다시 만들기 | 이전 사진 삭제, 새 사진 저장 |
+
+파일 삭제는 DB 트랜잭션이 끝난 뒤에 한다. 트랜잭션이 롤백됐는데 파일만 지워지면 되돌릴 수 없기 때문이다.
 
 ### 생성기: 인터페이스로 갈아끼우기
 
 ```java
-public interface CandidateGenerator {        // 1단계: 사진 → 후보 4장
-    List<byte[]> generateCandidates(byte[] photo, String photoMimeType);
+public interface CandidateGenerator {        // 1단계: 사진 → 후보 1장 (처리기가 칸마다 부른다)
+    byte[] generateCandidate(byte[] photo, String photoMimeType, int slot);   // 거절이면 PhotoRejectedException
 }
 public interface SpriteSheetGenerator {      // 2단계: 고른 캐릭터 → 걷기 시트
     byte[] generateSpriteSheet(byte[] character);
@@ -499,18 +562,11 @@ ComfyUI, PixelLab 등으로 바꿀 때 클래스 하나 추가 + 설정값 변�
 - `POST https://generativelanguage.googleapis.com/v1beta/interactions`
 - 헤더: `x-goog-api-key`(인증), `Api-Revision: 2026-05-20`(응답 형식을 이 버전으로 고정)
 - 본문: `input` 에 프롬프트(text)와 사진(image, base64), `response_format` 으로 PNG 1:1 1K 요청
-- 응답: `steps[].content[]` 중 `type: "image"` 의 `data`(base64)를 꺼낸다. 없으면 예외 → 워커가 재시도
-- 한 번 호출에 1장이라 4번을 가상 스레드로 동시에 보낸다
-
-```java
-List<CompletableFuture<byte[]>> calls = IntStream.range(0, 4)
-    .mapToObj(i -> CompletableFuture.supplyAsync(() -> generateOne(...), executor))   // 4개 동시 출발
-    .toList();
-return calls.stream().map(CompletableFuture::join).toList();                          // 모두 끝날 때까지 대기
-```
-
-- 가상 스레드(Java 21): 응답을 기다리는 동안 OS 스레드를 놓아줘서 "외부 API 대기" 작업에 적합하다.
-- `executor` 를 생성자로 받는 이유: 테스트에서는 `Runnable::run`(순서대로 실행)을 넣어 결과를 예측 가능하게 한다.
+- 응답: `steps[].content[]` 중 `type: "image"` 의 `data`(base64)를 꺼낸다.
+  오류 없이 글만 오면(대부분 안전 정책 거절) `PhotoRejectedException` → 워커가 재시도하지 않는다.
+  HTTP 오류(429, 5xx 등)는 그대로 올라가 재시도 대상이 된다.
+- 한 번 호출에 1장. 4장을 동시에 보내는 일은 처리기가 `generationExecutor`(가상 스레드)로 한다.
+  가상 스레드(Java 21)는 응답을 기다리는 동안 OS 스레드를 놓아줘서 "외부 API 대기" 작업에 적합하다.
 - 프롬프트는 배경을 마젠타(#FF00FF)로 요청한다. 옷이나 머리색에 거의 쓰이지 않아 후처리에서 배경만 지우기 쉽다.
 - PNG 로 받는 이유: JPEG 는 압축 얼룩 때문에 배경 제거가 어렵다.
 
@@ -550,10 +606,15 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **64x64, 투명 �
 
 | 테스트 | 확인하는 것 |
 |---|---|
-| `FakeImageGeneratorTest` | 가짜 생성기가 64px 후보 4장, 4x3 시트를 만드는지 |
+| `FakeImageGeneratorTest` | 가짜 생성기가 64px 후보, 4x3 시트를 만드는지 |
+| `CharacterGenerationProcessorTest` | 빠진 칸만 다시 만들기, 성공한 장 보관, 일부 거절이면 있는 후보로 고르기, 모두 거절이면 거절 예외, 포기 시 처리, 원본 사진 삭제 시점 |
+| `GuestCharacterTest` | 다시 만들기 횟수, 실패 이유, 기본 캐릭터로 바꾸면 실패 이유 삭제 |
 | `ImagePostProcessorTest` | 배경 제거, 자르기, 바닥 정렬, 외곽선 안쪽 색 보존, 작은 이미지 확대 금지 |
-| `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 응답을 제대로 해석하는지, 오류·키 누락 처리 |
-| `GenerationJobTest` | 실패와 멈춤 복구가 같은 재시도 규칙(최대 3회)을 따르는지 |
+| `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 응답 해석, 이미지 없음 = 사진 거절, HTTP 오류는 재시도 대상, 키 누락 |
+| `GenerationJobTest` | 실패와 멈춤 복구가 같은 재시도 규칙(최대 3회)을 따르는지, 사진 거절은 바로 FAILED |
+
+`CharacterGenerationProcessorTest` 는 DB 대신 Mockito 가짜 저장소와 메모리 파일 저장소를 쓴다.
+조건부 UPDATE(다시 만들기 연타)처럼 DB 가 있어야 증명되는 부분은 실제 DB 로 따로 확인했다 (CLAUDE.md 의 Testing 참고).
 
 `MockRestServiceServer` 는 진짜 서버 대신 요청을 가로채 미리 정한 응답을 돌려준다.
 크레딧 없이(비용 0) 연동 코드를 검증할 수 있지만, 문서와 실제 서버가 다를 수 있으니 실제 호출로 한 번은 확인해야 한다.
@@ -588,7 +649,8 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **64x64, 투명 �
 ## 12. 현재 상태와 알려진 약점
 
 **동작하는 것**: fake 생성기로 캐릭터 만들기 전체 흐름, 기기당 제한, 정원 표시.
-기본 캐릭터(여자/남자) 입장, AI 실패 시 기본 캐릭터 대체도 실제 DB 와 브라우저로 확인했다.
+기본 캐릭터(여자/남자) 입장, 실패 이유별 화면, 실패 후 다시 만들기(같은 사진 / 새 사진 / 걷기 시트만), 횟수 제한도
+실제 DB 와 브라우저로 확인했다 (실패 자체는 DB 값을 바꿔 흉내 냈다. 실제 AI 거절은 크레딧 충전 후 확인).
 
 | 항목 | 상태 |
 |---|---|
@@ -601,6 +663,8 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **64x64, 투명 �
 **알려진 약점**
 
 - 사진은 `storage.put` 후 DB 저장이 실패하면 파일만 남는다 (정리 작업 없음).
+- 일시적 오류로 실패한 뒤 하객이 다시 시도하지도, 기본 캐릭터를 고르지도 않으면 원본 사진이 남는다.
+  예식 후 남은 사진을 지우는 정리 작업(관리자 기능 또는 스케줄러)이 필요하다.
 - (해결됨) 워커가 AI 호출 중에 서버가 꺼지면 작업이 `RUNNING` 으로 남던 문제 → `StaleJobRecovery` (8장)
 
 ---
@@ -632,6 +696,8 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 
 - "이 캐릭터로 할게요" 버튼을 두 번 빠르게 누르면 서버에서 정확히 무슨 일이 일어나는가?
 - V1 마이그레이션에서 `regen_count` 줄을 지우면 안 되는 이유는?
+- 후보 4장 중 1장이 시간 초과로 실패하면 몇 장 분의 비용이 드는가? 1장이 거절이면?
+- 원본 사진을 CHOOSING 이 되는 순간 지워도 괜찮은 이유는?
 - 워커가 AI 호출 도중 서버가 꺼지면 그 작업은 어떻게 되는가? `stale-after` 를 1분으로 줄이면 어떤 문제가 생기는가? (8장 참고)
 - 하객 화면이 처음엔 전체를, 다음부터는 변경분만 받는 건 어떤 값 덕분인가?
 - `GenerationConfig` 에서 `default` 분기가 예외를 던지면 어떤 점이 좋은가?

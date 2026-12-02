@@ -5,6 +5,7 @@ import java.io.UncheckedIOException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -81,13 +82,60 @@ public class CharacterService {
 	/** AI 생성이 실패한 하객이 기본 캐릭터로 입장 (이름과 메시지는 처음 입력한 그대로) */
 	@Transactional
 	public GuestCharacter replaceFailedWithPreset(String deviceId, CharacterPreset preset) {
-		GuestCharacter character = characters.findByGuestbookIdAndDeviceId(guestbook().getId(), deviceId)
-				.orElseThrow(() -> ApiException.notFound("NO_CHARACTER", "아직 만든 캐릭터가 없어요."));
+		GuestCharacter character = mine(deviceId);
 		if (character.getStatus() != CharacterStatus.FAILED) {
 			throw ApiException.conflict("NOT_FAILED", "지금은 기본 캐릭터로 바꿀 수 없어요.");
 		}
 		character.replaceFailedWithPreset(preset); // 트랜잭션이 끝나면 변경 감지로 저장된다
+		deleteFile(character.detachPhoto());       // 다시 만들 일이 없으니 원본 사진도 지운다
 		return character;
+	}
+
+	/**
+	 * 실패한 뒤 다시 만들기 (기기당 MAX_RETRIES 번).
+	 * <ul>
+	 *   <li>후보 단계 실패: 새 사진이 있으면 그 사진으로 처음부터, 없으면 남아 있는 사진으로 빠진 후보만 다시 만든다.
+	 *       사진 거절(PHOTO_REJECTED)이면 같은 사진은 소용없어서 새 사진이 필요하다.</li>
+	 *   <li>걷기 시트 단계 실패: 고른 후보가 있으니 걷기 시트만 다시 만든다 (사진은 쓰지 않는다).</li>
+	 * </ul>
+	 */
+	@Transactional
+	public void retry(String deviceId, MultipartFile photo) {
+		GuestCharacter character = mine(deviceId);
+		if (character.getStatus() != CharacterStatus.FAILED) {
+			throw ApiException.conflict("NOT_FAILED", "지금은 다시 만들 수 없어요.");
+		}
+		if (character.retriesLeft() == 0) {
+			throw ApiException.conflict("NO_RETRIES_LEFT", "다시 만들기는 %d번까지 할 수 있어요. 기본 캐릭터로 입장해 주세요."
+					.formatted(GuestCharacter.MAX_RETRIES));
+		}
+
+		boolean spriteStage = character.getImageKey() != null; // 후보를 이미 골랐다
+		boolean newPhoto = !spriteStage && photo != null && !photo.isEmpty();
+		String extension = newPhoto ? photoExtension(photo) : null;
+		if (!spriteStage && !newPhoto && character.getPhotoKey() == null) {
+			throw ApiException.badRequest("PHOTO_REQUIRED", "얼굴이 잘 보이는 다른 사진을 올려 주세요.");
+		}
+
+		UUID id = character.getId();
+		String oldPhotoKey = character.getPhotoKey();
+		CharacterStatus to = spriteStage ? CharacterStatus.PENDING_SPRITE : CharacterStatus.PENDING_CANDIDATES;
+		// 조건부 UPDATE: 연타해도 한 번만 성공한다
+		if (characters.startRetry(id, to, GuestCharacter.MAX_RETRIES, OffsetDateTime.now()) == 0) {
+			throw ApiException.conflict("NOT_FAILED", "지금은 다시 만들 수 없어요.");
+		}
+
+		if (newPhoto) {
+			// 다른 사진이면 이전 사진으로 만든 후보는 섞이면 안 되니 지우고 처음부터
+			candidates.deleteRound(id, CANDIDATE_ROUND);
+			String photoKey = "characters/%s/photo-%d.%s".formatted(id, System.currentTimeMillis(), extension);
+			storage.put(photoKey, bytes(photo), photo.getContentType());
+			load(id).attachPhoto(photoKey);
+			if (oldPhotoKey != null && !oldPhotoKey.equals(photoKey)) {
+				deleteFile(oldPhotoKey);
+			}
+		}
+		jobs.save(GenerationJob.queue(id, spriteStage ? GenerationJob.Type.SPRITE : GenerationJob.Type.CANDIDATES));
 	}
 
 	@Transactional(readOnly = true)
@@ -146,6 +194,16 @@ public class CharacterService {
 			throw ApiException.conflict("GUESTBOOK_FULL", "방명록 인원이 가득 찼어요.");
 		}
 		return guestbook;
+	}
+
+	private GuestCharacter load(UUID id) {
+		return characters.findById(id).orElseThrow(() -> ApiException.notFound("NO_CHARACTER", "아직 만든 캐릭터가 없어요."));
+	}
+
+	private void deleteFile(String key) {
+		if (key != null) {
+			storage.delete(key);
+		}
 	}
 
 	private void save(GuestCharacter character) {

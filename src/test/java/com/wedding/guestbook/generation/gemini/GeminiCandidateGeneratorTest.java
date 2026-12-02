@@ -2,7 +2,6 @@ package com.wedding.guestbook.generation.gemini;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.test.web.client.ExpectedCount.times;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
@@ -12,7 +11,6 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import java.time.Duration;
 import java.util.Base64;
-import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +22,7 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import com.wedding.guestbook.config.AppProperties;
+import com.wedding.guestbook.generation.PhotoRejectedException;
 
 /**
  * 실제 Gemini 를 부르지 않고(비용 0) 가짜 서버(MockRestServiceServer)로
@@ -43,14 +42,13 @@ class GeminiCandidateGeneratorTest {
 	void setUp() {
 		RestClient.Builder builder = RestClient.builder().baseUrl("https://generativelanguage.googleapis.com");
 		server = MockRestServiceServer.bindTo(builder).build();
-		// 테스트에서는 동시에 보내지 않고 순서대로 실행(Runnable::run)해서 결과를 예측 가능하게 한다
-		generator = new GeminiCandidateGenerator(builder.build(), PROPS, Runnable::run);
+		generator = new GeminiCandidateGenerator(builder.build(), PROPS);
 	}
 
 	@Test
-	void 사진과_프롬프트를_보내고_응답_이미지_4장을_꺼낸다() {
+	void 사진과_프롬프트를_보내고_응답_이미지를_꺼낸다() {
 		String imageBase64 = Base64.getEncoder().encodeToString(new byte[] { 9, 9, 9 });
-		server.expect(times(4), requestTo(URL))
+		server.expect(requestTo(URL))
 				.andExpect(method(HttpMethod.POST))
 				.andExpect(header("x-goog-api-key", "test-key"))
 				.andExpect(header("Api-Revision", "2026-05-20"))
@@ -67,21 +65,21 @@ class GeminiCandidateGeneratorTest {
 						      "content": [ { "type": "image", "mime_type": "image/png", "data": "%s" } ] } ] }
 						""".formatted(imageBase64), MediaType.APPLICATION_JSON));
 
-		List<byte[]> candidates = generator.generateCandidates(PHOTO, "image/jpeg");
+		byte[] candidate = generator.generateCandidate(PHOTO, "image/jpeg", 0);
 
-		assertThat(candidates).hasSize(4).allSatisfy(bytes -> assertThat(bytes).containsExactly(9, 9, 9));
+		assertThat(candidate).containsExactly(9, 9, 9);
 		server.verify();
 	}
 
 	@Test
-	void 응답에_이미지가_없으면_실패한다() {
+	void 응답에_이미지가_없으면_사진_거절로_본다() {
 		server.expect(requestTo(URL)).andRespond(withSuccess("""
 				{ "steps": [ { "type": "model_output", "content": [ { "type": "text", "text": "I can't help with that." } ] } ] }
 				""", MediaType.APPLICATION_JSON));
 
-		assertThatThrownBy(() -> generator.generateCandidates(PHOTO, "image/jpeg"))
-				.isInstanceOf(IllegalStateException.class)
-				.hasMessageContaining("이미지가 없습니다");
+		// 같은 사진으로 다시 해도 결과가 같아서 재시도하면 돈만 든다 → 워커가 재시도하지 않게 전용 예외
+		assertThatThrownBy(() -> generator.generateCandidate(PHOTO, "image/jpeg", 0))
+				.isInstanceOf(PhotoRejectedException.class);
 	}
 
 	@Test
@@ -89,15 +87,16 @@ class GeminiCandidateGeneratorTest {
 		// 예: 크레딧 미충전, 요청 한도 초과
 		server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
 
-		assertThatThrownBy(() -> generator.generateCandidates(PHOTO, "image/jpeg"))
-				.isInstanceOf(HttpClientErrorException.class);
+		assertThatThrownBy(() -> generator.generateCandidate(PHOTO, "image/jpeg", 0))
+				.isInstanceOf(HttpClientErrorException.class)
+				.isNotInstanceOf(PhotoRejectedException.class);
 	}
 
 	@Test
 	void API_키가_없으면_서버_시작부터_막는다() {
 		AppProperties.Gemini noKey = new AppProperties.Gemini("", "m", "r", Duration.ofSeconds(1));
 
-		assertThatThrownBy(() -> new GeminiCandidateGenerator(RestClient.create(), noKey, Runnable::run))
+		assertThatThrownBy(() -> new GeminiCandidateGenerator(RestClient.create(), noKey))
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessageContaining("GEMINI_API_KEY");
 	}
