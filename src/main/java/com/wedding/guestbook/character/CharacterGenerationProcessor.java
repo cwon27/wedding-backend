@@ -37,7 +37,7 @@ public class CharacterGenerationProcessor {
 	/** 사진 → 후보 4장 저장 → 상태 CHOOSING */
 	public void generateCandidates(UUID characterId) {
 		GuestCharacter character = load(characterId);
-		int round = character.currentRound();
+		int round = 0; // 다시 만들기가 없어서 후보는 항상 한 회차뿐이다
 		String photoKey = character.getPhotoKey();
 		List<byte[]> images = candidateGenerator.generateCandidates(storage.get(photoKey), mimeTypeOf(photoKey));
 

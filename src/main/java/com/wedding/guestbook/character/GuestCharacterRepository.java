@@ -21,18 +21,6 @@ public interface GuestCharacterRepository extends JpaRepository<GuestCharacter, 
 
 	long countByGuestbookId(Long guestbookId);
 
-	/**
-	 * 재생성 시작. 조건(선택 중 + 횟수 남음)을 UPDATE 의 WHERE 에 넣어서,
-	 * 버튼을 연타해 요청이 동시에 와도 DB 가 한 번만 허용한다. 반환값 0 = 거절.
-	 */
-	@Modifying(clearAutomatically = true)
-	@Query("""
-			update GuestCharacter c
-			set c.regenCount = c.regenCount + 1, c.status = :to, c.updatedAt = :now
-			where c.id = :id and c.status = :from and c.regenCount < :maxRegenerations
-			""")
-	int startRegeneration(UUID id, int maxRegenerations, CharacterStatus from, CharacterStatus to, OffsetDateTime now);
-
 	/** 후보 선택. 마찬가지로 "선택 중" 상태일 때 한 번만 성공한다 */
 	@Modifying(clearAutomatically = true)
 	@Query("""

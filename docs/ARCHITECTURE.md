@@ -1,7 +1,23 @@
+---
+type: Reference
+title: 구조와 동작 설명 (백엔드)
+description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
+status: stable
+generated: { by: claude-code/opus-5.5, at: 2026-12-02T00:00:00Z }
+sources:
+  - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 · 기본 캐릭터 }
+  - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
+  - { id: device, resource: ../src/main/java/com/wedding/guestbook/device/, title: 기기 쿠키 }
+  - { id: storage, resource: ../src/main/java/com/wedding/guestbook/storage/, title: 파일 저장 }
+  - { id: config, resource: ../src/main/java/com/wedding/guestbook/config/, title: 설정 · CORS }
+  - { id: migrations, resource: ../src/main/resources/db/migration/, title: 테이블 정의 }
+  - { id: application-yml, resource: ../src/main/resources/application.yml, title: 설정 파일 }
+---
+
 # 픽셀 웨딩 방명록 — 구조와 동작 설명 (백엔드)
 
 > 프론트엔드 설명은 `wedding-frontend` 레포의 `docs/ARCHITECTURE.md` 에 있다.
-> 이 문서는 2026-11-11 기준 develop 브랜치의 코드를 설명한다. 구조가 바뀌면 함께 고친다.
+> 이 문서는 develop 브랜치의 코드를 설명한다. 구조가 바뀌면 함께 고친다 (갱신 시각은 위 `generated.at`, 변경 이력은 `docs/log.md`).
 
 ## 목차
 
@@ -28,8 +44,9 @@
 하객 입장에서 보면:
 
 1. 청첩장 링크를 열면 식장 배경이 나오고, 다른 하객들의 픽셀 캐릭터가 돌아다닌다.
-2. "캐릭터 만들기"로 사진, 이름, 축하 메시지를 올린다.
-3. 잠시 뒤 나를 닮은 후보 4개가 나온다. 마음에 안 들면 한 번 다시 만들 수 있다.
+2. "캐릭터 만들기"에서 이름, 축하 메시지를 쓰고 **사진**을 올리거나 **기본 캐릭터(여자/남자)**를 고른다.
+   기본 캐릭터는 AI 를 거치지 않아 바로 정원에 입장한다.
+3. 사진이면 잠시 뒤 나를 닮은 후보 4개가 나온다 (다시 만들기는 없다).
 4. 하나를 고르면 걷기 애니메이션이 만들어지고, 정원에 입장해 말풍선으로 메시지를 보여 준다.
 
 ```
@@ -105,7 +122,7 @@ HTTP 요청 → Filter → Controller → Service → Repository → DB
 |---|---|---|
 | Filter | `DeviceIdFilter` | 모든 요청 앞단의 공통 처리 (기기 쿠키 발급) |
 | Controller | `CharacterController` | URL 과 메서드를 연결, 요청을 받아 응답 형식으로 돌려줌 |
-| Service | `CharacterService` | "기기당 1개", "재생성 1회" 같은 업무 규칙 |
+| Service | `CharacterService` | "기기당 1개", "선택은 한 번만" 같은 업무 규칙 |
 | Repository | `GuestCharacterRepository` | DB 조회와 저장 |
 | Entity | `GuestCharacter` | DB 테이블 한 줄을 자바 객체로 표현 |
 
@@ -122,8 +139,6 @@ spring:
   datasource:
     url: ${DB_URL}                            # .env 의 DB_URL 값으로 치환
 app:
-  guestbook:
-    max-regenerations: 1
   generation:
     candidates: ${CANDIDATE_GENERATOR:fake}   # 값이 없으면 기본값 fake
 ```
@@ -135,23 +150,23 @@ app:
 
 ```java
 @ConfigurationProperties("app")
-public record AppProperties(Cors cors, Device device, Guestbook guestbook, Generation generation) { ... }
+public record AppProperties(Cors cors, Device device, Generation generation) { ... }
 ```
 
 `@Value("${app...}")` 문자열을 곳곳에 쓰면 오타를 알아채기 어렵다. 타입이 있는 객체로 모아
-`props.guestbook().maxRegenerations()` 처럼 쓴다.
+`props.generation().candidates()` 처럼 쓴다.
 
 ---
 
 ## 4. DB 와 Flyway
 
-테이블은 `db/migration/V1__init.sql` 에 있다.
+테이블은 `db/migration/V1__init.sql` 에서 만들고, 이후 변경은 V2, V3 … 로 쌓인다.
 
 | 테이블 | 담는 것 | 핵심 컬럼 |
 |---|---|---|
 | `guestbook` | 방명록 (부부 1쌍 = 1줄) | 신랑·신부 이름, 예식 일시, 상태(OPEN/READ_ONLY), 최대 캐릭터 수 |
-| `guest_character` | 하객 캐릭터 | 기기 ID, 이름, 메시지, 상태, 재생성 횟수, 사진·이미지·스프라이트 경로 |
-| `character_candidate` | 후보 이미지 | 어느 캐릭터의 몇 회차(round) 몇 번째(slot)인지 |
+| `guest_character` | 하객 캐릭터 | 기기 ID, 이름, 메시지, 상태, 기본 캐릭터 종류(`preset`), 사진·이미지·스프라이트 경로 |
+| `character_candidate` | 후보 이미지 | 어느 캐릭터의 몇 번째(slot)인지. `round` 는 다시 만들기가 없어져 항상 0 |
 | `generation_job` | 이미지 생성 대기열 | 작업 종류(CANDIDATES/SPRITE), 상태(QUEUED/RUNNING/DONE/FAILED), 시도 횟수 |
 
 가장 중요한 제약:
@@ -169,6 +184,8 @@ create table guest_character (
 테이블을 바꾸려면 기존 파일을 고치지 말고 `V3__...sql` 을 새로 추가한다 (실행된 파일을 고치면 Flyway 가 오류를 낸다).
 
 - `V2__seed_guestbook.sql`: 방명록 데이터(문형준 ♥ 김채송, 2027-04-10 11:00 KST)
+- `V3__preset_characters_and_no_regeneration.sql`: `regen_count` 컬럼 삭제, `preset` 컬럼 추가.
+  V1 의 `regen_count` 줄을 지우는 대신 새 파일을 만든 이유가 위 규칙이다.
 - Supabase 의 "automatic RLS" 옵션이 public 스키마에 함수(`rls_auto_enable`)를 만들어 두어 Flyway 가 "비어 있지 않은 DB" 라며 멈췄다.
   `baseline-on-migrate: true` + `baseline-version: 0` 으로 "현재 상태를 버전 0 으로 보고 V1 부터 실행" 하게 했다.
   (`baseline-version` 을 기본값 1 로 두면 V1 이 건너뛰어진다.)
@@ -184,7 +201,7 @@ public class GuestCharacter {
     @Id private UUID id;
     private String name;
     @Enumerated(EnumType.STRING) private CharacterStatus status;   // DB 에 "CHOOSING" 같은 문자열로 저장
-    private int regenCount;                                         // 컬럼 regen_count 에 자동 대응
+    @Enumerated(EnumType.STRING) private CharacterPreset preset;   // 컬럼 preset 에 "FEMALE" 같은 문자열. 사진으로 만들면 null
     ...
 }
 ```
@@ -205,10 +222,12 @@ public interface GuestCharacterRepository extends JpaRepository<GuestCharacter, 
 백엔드와 프론트 전체의 기준이다.
 
 ```
+사진으로 만들기:
 PENDING_CANDIDATES ──(워커: 후보 4장)──▶ CHOOSING ──(하객 선택)──▶ PENDING_SPRITE ──(워커: 걷기 시트)──▶ COMPLETE
-        ▲                                   │
-        └────────(다시 만들기, 1회)───────────┘
-                (재시도 3번 다 실패하면 FAILED)
+        │                                                      │                                       ▲
+        └───────────(워커 재시도 3번 다 실패)──▶ FAILED ◀────────┘                                       │
+                                                  └──(하객이 기본 캐릭터를 고름)────────────────────────┤
+기본 캐릭터로 만들기: ─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ---
@@ -253,10 +272,23 @@ IP 차단(식장 와이파이를 같이 씀)이나 브라우저 지문(같은 �
 | API | 하는 일 |
 |---|---|
 | `GET /api/characters?since=...` | 정원에 보여줄 캐릭터 목록 (바뀐 것만) |
-| `POST /api/characters` | 사진, 이름, 메시지 업로드 → 후보 생성 작업 등록 |
+| `POST /api/characters` (multipart) | 사진, 이름, 메시지 업로드 → 후보 생성 작업 등록 |
+| `POST /api/characters` (JSON) | 사진 없이 기본 캐릭터로 입장 (name, dialogue, preset) → 바로 COMPLETE |
 | `GET /api/characters/me` | 내 캐릭터 진행 상태 (대기 순번 포함) |
-| `POST /api/characters/me/regenerate` | 후보 다시 만들기 (기기당 1회) |
+| `GET /api/characters/presets` | 기본 캐릭터 목록 (id, 이름, 이미지 주소) |
+| `PUT /api/characters/me/preset` | AI 생성이 실패(FAILED)한 하객이 기본 캐릭터로 입장 |
 | `POST /api/characters/me/choose` | 후보 선택 → 걷기 시트 생성 작업 등록 |
+
+**같은 주소, 다른 본문**: 사진으로 만들기와 기본 캐릭터로 만들기는 둘 다 "캐릭터를 하나 만든다" 라서 같은 `POST /api/characters` 다.
+스프링은 요청의 `Content-Type` 을 보고 메서드를 고른다.
+
+```java
+@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)  // 사진 파일이 있는 폼 → create()
+@PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)     // JSON → createWithPreset()
+```
+
+`/me/preset` 이 단수인 이유: 캐릭터 하나에 기본 캐릭터 값은 하나뿐이라 "내 캐릭터의 preset 을 이 값으로 정한다" 는 뜻이다.
+그래서 새로 만드는 `POST` 가 아니라 값을 정하는 `PUT` 을 쓴다.
 
 ### since 커서 폴링
 
@@ -286,28 +318,49 @@ return character;                                                  // AI 를 기
 같은 기기에서 거의 동시에 두 번 보내면 둘 다 "아직 없음" 검사를 통과할 수 있다.
 두 번째는 DB 의 unique 제약에 막혀 `DataIntegrityViolationException` 이 나고, 이를 "이미 만들었어요" 로 바꾼다 (코드 검사 + DB 제약의 이중 방어).
 
-### 다시 만들기: 조건부 UPDATE
+### 기본 캐릭터: CharacterPreset
+
+AI 를 거치지 않는 대안이다. 사진을 올리기 싫은 하객, 그리고 **AI 생성이 실패한 하객**이 이걸로 입장한다.
+
+```java
+public enum CharacterPreset {
+    FEMALE("여자"), MALE("남자");
+    public String imageKey()  { return "presets/%s/character.png".formatted(id()); }   // 64x64 정지 이미지
+    public String spriteKey() { return "presets/%s/sprite.png".formatted(id()); }      // 4x3 걷기 시트
+}
+```
+
+- 그림 파일은 `src/main/resources/presets/` 에 들어 있고, `PresetAssets` 가 서버 시작 시(`ApplicationReadyEvent`) 저장소에 올린다.
+  그래서 기본 캐릭터도 하객 캐릭터와 똑같이 `/files/presets/...` 주소로 내려간다.
+- 지금 그림은 `tools/presets/make_placeholder_presets.py` 가 그린 임시 도트다. 같은 이름·크기의 PNG 로 덮어쓰면 교체된다.
+- `GuestCharacter.createWithPreset(...)` 은 만들자마자 `COMPLETE` 다. 대기열 작업을 만들지 않는다.
+- `replaceFailedWithPreset` 은 `FAILED` 일 때만 허용한다 (아니면 409 `NOT_FAILED`). 이름과 메시지는 처음 입력한 그대로 둔다.
+
+### 후보 선택: 조건부 UPDATE
 
 ```java
 @Query("""
     update GuestCharacter c
-    set c.regenCount = c.regenCount + 1, c.status = :to, c.updatedAt = :now
-    where c.id = :id and c.status = :from and c.regenCount < :maxRegenerations
+    set c.imageKey = :imageKey, c.status = :to, c.updatedAt = :now
+    where c.id = :id and c.status = :from
     """)
-int startRegeneration(...);   // 반환값 = 실제로 바뀐 줄 수. 0 이면 거절
+int choose(...);   // 반환값 = 실제로 바뀐 줄 수. 0 이면 거절 (409 NOT_CHOOSING)
 ```
 
 흔한 방식인 "읽고 → 검사하고 → 쓰기" 는 동시 요청에 약하다.
 
 ```java
-// ❌ 버튼을 연타하면 두 요청이 모두 ① 에서 0 을 보고 둘 다 ② 를 실행한다
-if (character.getRegenCount() < 1) {   // ①
-    character.setRegenCount(+1);       // ②
+// ❌ 버튼을 연타하면 두 요청이 모두 ① 에서 CHOOSING 을 보고 둘 다 ② 를 실행한다 → 걷기 시트 작업이 2개
+if (character.getStatus() == CHOOSING) {   // ①
+    character.choose(...);                 // ②
+    jobs.save(queue(SPRITE));
 }
 ```
 
-조건부 UPDATE 는 검사와 변경을 DB 가 한 문장으로 처리한다. 두 번째 요청이 실행될 때는 이미 `regen_count = 1` 이라
-WHERE 가 맞지 않아 0 줄이 바뀐다. 후보 선택(`choose`)도 같은 방식이다.
+조건부 UPDATE 는 검사와 변경을 DB 가 한 문장으로 처리한다. 두 번째 요청이 실행될 때는 이미 `PENDING_SPRITE` 라
+WHERE 가 맞지 않아 0 줄이 바뀌고, 작업은 하나만 생긴다.
+
+(예전에는 "다시 만들기 1회" 도 같은 방식이었는데, 기능을 빼면서 `regen_count` 컬럼과 API 를 지웠다.)
 
 ### 응답 DTO
 
@@ -485,7 +538,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **64x64, 투명 �
 **오류 응답**: `ApiException(상태코드, 코드, 메시지)` 를 던지면 `ApiExceptionHandler`(`@RestControllerAdvice`)가 같은 모양으로 응답한다.
 
 ```json
-{ "code": "NO_REGENERATIONS_LEFT", "message": "다시 만들기는 1번까지 할 수 있어요." }
+{ "code": "ALREADY_CREATED", "message": "이 기기에서는 이미 캐릭터를 만들었어요." }
 ```
 
 프론트는 `code` 로 분기하고 `message` 를 화면에 그대로 보여 준다.
@@ -518,13 +571,13 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **64x64, 투명 �
 | 1 | 브라우저 | 링크 접속 → 배경을 그리고 `GET /api/characters` |
 | 2 | `DeviceIdFilter` | 쿠키가 없으니 `wg_device` 발급 |
 | 3 | `CharacterController.list` | 완성된 캐릭터 목록 + `syncCursor` → 정원에 하객들이 걸어 다님 |
-| 4 | 프론트 만들기 창 | `GET /me` → `NO_CHARACTER` → 입력 화면 |
+| 4 | 프론트 만들기 창 | `GET /me` → `NO_CHARACTER` → 입력 화면 (기본 캐릭터를 고르면 JSON 으로 `POST /api/characters` → 바로 13번) |
 | 5 | 프론트 | 사진을 1024px JPEG 로 줄여서 `POST /api/characters` |
 | 6 | `CharacterService.create` | 규칙 검사 → 사진 저장 → `PENDING_CANDIDATES` 저장 → 대기열에 CANDIDATES → 바로 응답 |
 | 7 | 프론트 | "픽셀 옷 입는 중..." , 2초마다 `GET /me` |
 | 8 | `GenerationWorker` | `SKIP LOCKED` 로 작업을 꺼내 RUNNING |
 | 9 | `CharacterGenerationProcessor` | 생성기 → 후보 4장 → 후처리 → 저장 → `CHOOSING` |
-| 10 | 프론트 | 후보 4개 선택 화면 (다시 만들기 시 조건부 UPDATE 후 8~9 반복) |
+| 10 | 프론트 | 후보 4개 선택 화면 (3번 다 실패하면 FAILED → 기본 캐릭터로 입장 가능) |
 | 11 | `CharacterService.choose` | 조건부 UPDATE 로 `PENDING_SPRITE` → 대기열에 SPRITE |
 | 12 | 워커 + 처리기 | 걷기 시트 생성 → 저장 → `COMPLETE` |
 | 13 | 프론트 | "입장했어요!" → 목록 갱신 → 걷기 시작 + 말풍선 |
@@ -535,13 +588,15 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **64x64, 투명 �
 ## 12. 현재 상태와 알려진 약점
 
 **동작하는 것**: fake 생성기로 캐릭터 만들기 전체 흐름, 기기당 제한, 정원 표시.
+기본 캐릭터(여자/남자) 입장, AI 실패 시 기본 캐릭터 대체도 실제 DB 와 브라우저로 확인했다.
 
 | 항목 | 상태 |
 |---|---|
 | Gemini 실제 호출 | 코드·테스트 완료. 크레딧 충전 후 실제 확인 필요 |
 | 걷기 애니메이션 (PixelLab) | 미착수. 지금은 fake 시트라 고른 캐릭터와 모양이 다름 |
+| 기본 캐릭터 그림 | 임시 도트. AI 로 만든 그림으로 교체 예정 |
 | 관리자 API | 없음 |
-| 배포 (Docker, AWS), 저장소 (S3) | 파일만 있음 / 로컬 폴더 |
+| 배포 (Railway), 저장소 (Cloudflare R2) | 미착수 / 지금은 로컬 폴더 |
 
 **알려진 약점**
 
@@ -575,7 +630,8 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 
 스스로 답해 보기:
 
-- 재생성 버튼을 두 번 빠르게 누르면 서버에서 정확히 무슨 일이 일어나는가?
+- "이 캐릭터로 할게요" 버튼을 두 번 빠르게 누르면 서버에서 정확히 무슨 일이 일어나는가?
+- V1 마이그레이션에서 `regen_count` 줄을 지우면 안 되는 이유는?
 - 워커가 AI 호출 도중 서버가 꺼지면 그 작업은 어떻게 되는가? `stale-after` 를 1분으로 줄이면 어떤 문제가 생기는가? (8장 참고)
 - 하객 화면이 처음엔 전체를, 다음부터는 변경분만 받는 건 어떤 값 덕분인가?
 - `GenerationConfig` 에서 `default` 분기가 예외를 던지면 어떤 점이 좋은가?

@@ -35,7 +35,9 @@ public class GuestCharacter {
 	@Enumerated(EnumType.STRING)
 	private CharacterStatus status;
 
-	private int regenCount;
+	/** 기본 캐릭터로 입장했으면 FEMALE / MALE, 사진으로 AI 가 만들었으면 null */
+	@Enumerated(EnumType.STRING)
+	private CharacterPreset preset;
 
 	private String photoKey;
 
@@ -66,13 +68,16 @@ public class GuestCharacter {
 		return c;
 	}
 
-	void attachPhoto(String key) {
-		photoKey = key;
+	/** 사진 없이 기본 캐릭터로 입장. AI 생성이 필요 없어 바로 완료 상태다 */
+	public static GuestCharacter createWithPreset(Long guestbookId, String deviceId, String name, String dialogue,
+			CharacterPreset preset) {
+		GuestCharacter c = create(guestbookId, deviceId, name, dialogue);
+		c.applyPreset(preset);
+		return c;
 	}
 
-	/** 현재 회차 후보 = 최초 0, 재생성 후 1 */
-	public int currentRound() {
-		return regenCount;
+	void attachPhoto(String key) {
+		photoKey = key;
 	}
 
 	void candidatesReady() {
@@ -88,6 +93,20 @@ public class GuestCharacter {
 
 	void generationFailed() {
 		status = CharacterStatus.FAILED;
+	}
+
+	/** AI 생성에 실패한 캐릭터를 기본 캐릭터로 바꿔 입장시킨다 */
+	void replaceFailedWithPreset(CharacterPreset preset) {
+		if (status != CharacterStatus.FAILED) {
+			throw new IllegalStateException("실패한 캐릭터만 기본 캐릭터로 바꿀 수 있습니다: " + status);
+		}
+		applyPreset(preset);
+	}
+
+	private void applyPreset(CharacterPreset preset) {
+		this.preset = preset;
+		imageKey = preset.imageKey();
+		spriteReady(preset.spriteKey(), 4, 3);
 	}
 
 	@PrePersist

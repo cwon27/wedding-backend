@@ -10,16 +10,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record AppProperties(
 		Cors cors,
 		Device device,
-		Guestbook guestbook,
 		Generation generation) {
 
 	public record Cors(List<String> allowedOrigins) {
 	}
 
 	public record Device(String cookieName, Duration maxAge, boolean secure) {
-	}
-
-	public record Guestbook(int maxRegenerations) {
 	}
 
 	/**

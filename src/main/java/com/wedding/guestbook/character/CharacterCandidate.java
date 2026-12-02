@@ -12,7 +12,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 후보 이미지 1장. round 0 = 최초 4장, round 1 = 재생성 4장 */
+/** 후보 이미지 1장 (사진 1장당 slot 0~3 네 장). 다시 만들기를 없애서 round 는 항상 0 이다 */
 @Entity
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

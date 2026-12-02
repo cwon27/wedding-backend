@@ -13,7 +13,6 @@ public record MyCharacterResponse(
 		String dialogue,
 		String status,
 		List<Candidate> candidates,
-		int regenerationsLeft,
 		Long queuePosition,
 		String imageUrl,
 		CharacterResponse.Sprite sprite) {
@@ -31,7 +30,6 @@ public record MyCharacterResponse(
 				service.currentCandidates(c).stream()
 						.map(cand -> new Candidate(cand.getId(), storage.publicUrl(cand.getImageKey())))
 						.toList(),
-				service.regenerationsLeft(c),
 				service.queuePosition(c),
 				base.imageUrl(),
 				base.sprite());
