@@ -51,6 +51,16 @@ class GuestbookServiceTest {
 	}
 
 	@Test
+	void 신랑_신부_멘트는_100자까지_저장된다() {
+		when(guestbooks.findFirstByOrderByIdAsc()).thenReturn(Optional.of(new Guestbook()));
+		String hundred = "가".repeat(100);
+
+		GuestbookInfo saved = service.updateInfo(info(hundred, null));
+
+		assertThat(saved.groomMessage()).hasSize(100);
+	}
+
+	@Test
 	void 신랑_신부_멘트가_너무_길면_거절한다() {
 		when(guestbooks.findFirstByOrderByIdAsc()).thenReturn(Optional.of(new Guestbook()));
 		String tooLong = "가".repeat(GuestbookService.MAX_COUPLE_MESSAGE_LENGTH + 1);

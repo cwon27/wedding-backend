@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-04T01:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T09:00:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -622,7 +622,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 응답 해석, 이미지 없음 = 사진 거절, HTTP 오류는 재시도 대상, 키 누락 |
 | `DeviceIdFilterTest` | 쿠키 우선, 쿠키만 지웠으면 사본으로 같은 ID 되살리기, 형식이 틀린 사본 무시, 응답에 ID 싣기 |
 | `CharacterResponseTest` | 숨긴 캐릭터는 이름·메시지·그림을 빼고 내려주기 |
-| `GuestbookServiceTest` | 웨딩 사진 20장 상한, 신랑·신부 멘트 공백 정리·빈 값은 null·40자 초과 거절 |
+| `GuestbookServiceTest` | 웨딩 사진 20장 상한, 신랑·신부 멘트 공백 정리·빈 값은 null·100자까지 저장·초과 거절 |
 | `GenerationJobTest` | 실패와 멈춤 복구가 같은 재시도 규칙(최대 3회)을 따르는지, 사진 거절은 바로 FAILED |
 
 `CharacterGenerationProcessorTest` 는 DB 대신 Mockito 가짜 저장소와 메모리 파일 저장소를 쓴다.
@@ -739,7 +739,7 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
   - 비교는 `MessageDigest.isEqual` (입력과 상관없이 같은 시간): 응답 시간 차이로 한 글자씩 맞춰 보는 공격을 막는다.
   - CORS 사전 요청(OPTIONS)에는 헤더가 없어서 검사하지 않는다.
 - **신랑·신부 말풍선 멘트 (V8)**: `groom_message`, `bride_message` 각 1개. 하객 화면이 기본 멘트와 번갈아 보여 준다.
-  저장할 때 앞뒤 공백을 지우고, 비었으면 null(기본 멘트만), 40자(`MAX_COUPLE_MESSAGE_LENGTH`)를 넘으면 400 `INVALID_INFO`.
+  저장할 때 앞뒤 공백을 지우고, 비었으면 null(기본 멘트만), 100자(`MAX_COUPLE_MESSAGE_LENGTH`, 하객 메시지와 같은 상한)를 넘으면 400 `INVALID_INFO`. 처음엔 40자였다가 늘렸다 — V8 컬럼이 varchar(100) 이라 마이그레이션은 필요 없었다 (V8 파일의 "40자" 주석은 적용된 파일이라 고치지 않는다).
   컬럼은 varchar(100) 으로 여유 있게 두고 길이는 서비스가 검사한다 (상한을 바꿀 때 마이그레이션이 필요 없게).
 - **캐릭터 숨기기**: 부적절한 이름·메시지나 같은 사람의 중복 캐릭터를 정원에서 뺀다. 지우지 않아 되돌릴 수 있다.
   값이 바뀌면 `@PreUpdate` 가 `updatedAt` 을 갱신해 하객 화면의 since 폴링(10초)이 알아챈다.

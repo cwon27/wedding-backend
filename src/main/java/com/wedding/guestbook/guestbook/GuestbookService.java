@@ -24,8 +24,8 @@ public class GuestbookService {
 	/** 웨딩 갤러리 최대 장수. 하객 폰이 한 번에 받는 양을 생각해 제한한다 */
 	public static final int MAX_GALLERY_PHOTOS = 20;
 
-	/** 신랑·신부 말풍선 멘트 최대 글자 수 (하객 메시지 100자보다 짧게: 단상 위 말풍선이 두 줄 안에 들어가게) */
-	public static final int MAX_COUPLE_MESSAGE_LENGTH = 40;
+	/** 신랑·신부 말풍선 멘트 최대 글자 수 (하객 메시지와 같은 100자. 말풍선은 최대 폭에서 줄바꿈된다). V8 의 컬럼도 varchar(100) */
+	public static final int MAX_COUPLE_MESSAGE_LENGTH = 100;
 	private static final Map<String, String> PHOTO_EXTENSIONS = Map.of(
 			"image/jpeg", "jpg", "image/png", "png", "image/webp", "webp");
 
