@@ -108,6 +108,81 @@ class ImagePostProcessorTest {
 	}
 
 	/**
+	 * 실제 Gemini 결과(JPEG)에서 머리카락과 팔 사이 갇힌 배경을 지운 뒤에도 그 둘레에 보라 줄이 남았다.
+	 * 갇힌 배경 둘레도 바깥 가장자리처럼 물든 마젠타를 빼야 한다.
+	 */
+	@Test
+	void 갇힌_배경_둘레에_물든_마젠타_빛도_뺀다() throws IOException {
+		BufferedImage img = new BufferedImage(1024, 1024, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = img.createGraphics();
+		g.setColor(MAGENTA);
+		g.fillRect(0, 0, 1024, 1024);
+		g.setColor(OUTLINE);
+		g.fillRect(400, 200, 224, 640);
+		g.setColor(new Color(150, 40, 160)); // 어두운 머리카락과 마젠타가 섞인 보라 (갇힌 틈의 둘레, JPEG 에서 1~3px)
+		g.fillRect(437, 397, 150, 206);
+		g.setColor(new Color(0xF80AF5)); // 갇힌 배경
+		g.fillRect(440, 400, 144, 200);
+		g.dispose();
+
+		BufferedImage result = read(processor.candidate(png(img)));
+
+		assertNoVisibleMagentaTint(result);
+	}
+
+	/** 사진의 그늘·조명 때문에 AI 가 피부를 어둡고 노랗게 그리는 경향이 있어, 피부색만 살짝(0.18) 밝힌다 */
+	@Test
+	void 피부색만_살짝_밝히고_다른_색은_그대로_둔다() throws IOException {
+		Color skin = new Color(0xFAD3B4); // 실제 후보들의 피부 (신부 #FDE6D5 보다 어둡고 노랗다)
+		Color hair = new Color(0x3A2A20);
+		Color shirt = new Color(0x2040C0);
+		Color white = Color.WHITE;
+		BufferedImage img = new BufferedImage(1024, 1024, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = img.createGraphics();
+		g.setColor(MAGENTA);
+		g.fillRect(0, 0, 1024, 1024);
+		g.setColor(hair);
+		g.fillRect(312, 32, 400, 240);
+		g.setColor(skin);
+		g.fillRect(312, 272, 400, 240);
+		g.setColor(shirt);
+		g.fillRect(312, 512, 400, 240);
+		g.setColor(white);
+		g.fillRect(312, 752, 400, 240);
+		g.dispose();
+
+		BufferedImage result = read(processor.candidate(png(img)));
+		int skinY = SIZE * 3 / 8; // 위에서부터 머리(1/4) → 피부(1/4) …, 줄인 뒤 각 띠의 가운데
+
+		// 0.18 만큼 흰색 쪽으로 (빨강은 절반만): (250, 211, 180) → (250, 219, 194)
+		assertThat(rgb(result, SIZE / 2, skinY)).as("피부").containsExactly(250, 219, 194);
+		assertThat(rgb(result, SIZE / 2, SIZE / 8)).as("머리는 그대로").containsExactly(0x3A, 0x2A, 0x20);
+		assertThat(rgb(result, SIZE / 2, SIZE * 5 / 8)).as("파란 옷은 그대로").containsExactly(0x20, 0x40, 0xC0);
+		assertThat(rgb(result, SIZE / 2, SIZE * 7 / 8)).as("흰 옷은 그대로").containsExactly(255, 255, 255);
+	}
+
+	private static int[] rgb(BufferedImage img, int x, int y) {
+		int argb = img.getRGB(x, y);
+		return new int[] { (argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF };
+	}
+
+	private static void assertNoVisibleMagentaTint(BufferedImage result) {
+		for (int y = 0; y < SIZE; y++) {
+			for (int x = 0; x < SIZE; x++) {
+				int argb = result.getRGB(x, y);
+				int a = (argb >>> 24) & 0xFF;
+				int r = (argb >> 16) & 0xFF;
+				int gr = (argb >> 8) & 0xFF;
+				int b = argb & 0xFF;
+				if (a > 128) {
+					boolean magentaTint = Math.abs(r - b) < 40 && Math.min(r, b) - gr > 40;
+					assertThat(magentaTint).as("(%d, %d) 의 색 (%d, %d, %d)", x, y, r, gr, b).isFalse();
+				}
+			}
+		}
+	}
+
+	/**
 	 * 투명 픽셀의 색은 검정(0,0,0)이라, 그냥 섞어 줄이면 외곽에 검은 테두리가 생긴다.
 	 * 투명도를 곱한 상태(premultiplied)로 섞으면 투명 픽셀은 색에 영향을 주지 않는다.
 	 */

@@ -12,7 +12,7 @@ AI Studio (Gemini)            convert.py                         결과
 신랑·신부는 걸어 다니지 않고 제자리에 서 있으므로(예시 방명록처럼) **정지 그림만** 만든다.
 
 - **하객과 같은 프롬프트를 쓴다.** 그래야 정원에서 하객들과 그림체가 맞는다.
-- 개인 사진과 중간 결과는 `work/` 폴더에 둔다. git 에 올라가지 않는다 (`.gitignore`).
+- 개인 사진과 중간 결과는 `work/` 폴더에 둔다. git 에 올라가지 않는다 (`.gitignore`). 신랑·신부 원본과 중간 결과는 `work/couple/` 에 모아 뒀다.
 - `examples/` 에 4x3 걷기 시트 형식 예시가 있다 (지금은 없앤 임시 기본 캐릭터 그림을 8배로 키운 것).
 
 ## 1. 정면 그림 (AI Studio)
@@ -26,7 +26,7 @@ AI Studio (Gemini)            convert.py                         결과
 
 ### 공통 (하객과 같은 프롬프트)
 
-서버의 `GeminiCandidateGenerator.PROMPT` 와 같다. 서버 쪽을 바꾸면 여기도 바꾼다.
+신랑·신부를 만들 때 쓴 **예전** 하객 프롬프트다. 지금 하객 후보는 신랑·신부 그림을 참고로 붙이는 `GeminiCandidateGenerator.PROMPT` 를 쓴다 (아래 "하객 후보용 참고 그림").
 
 ```
 Turn the person in this photo into ONE cute chibi pixel art game character.
@@ -56,7 +56,7 @@ Turn the person in this photo into ONE cute chibi pixel art game character.
 ### 그림체 참고 그림을 같이 보낼 때 (신랑·신부)
 
 사진(1번)과 그림체 참고 그림(2번)을 **이 순서로** 같이 올리고, 공통 프롬프트 + 신랑/신부 문장 뒤에 덧붙인다.
-참고 그림은 마젠타 배경 위에 도트 캐릭터를 8배로 키워 둔 512px 그림이다 (`work/style-reference-*.png`, git 에 안 올라감).
+참고 그림은 마젠타 배경 위에 도트 캐릭터를 8배로 키워 둔 512px 그림이다 (`work/couple/style-reference-*.png`, git 에 안 올라감).
 
 ```
 I am attaching two images.
@@ -77,6 +77,27 @@ I am attaching two images.
 - 배경이 마젠타가 아니거나 그림자가 생김: `The background must be one flat color #FF00FF everywhere.`
 - 일러스트처럼 부드러움: `Make it look like a game sprite scaled up: big square pixels.`
 - 사진과 안 닮음: `Keep the same hairstyle, hair color and glasses as in the photo.`
+
+## 하객 후보용 참고 그림 (`src/main/resources/generation/`)
+
+하객 후보를 만들 때 사진과 같이 보내는 두 장 (`GeminiCandidateGenerator`, 백엔드 ARCHITECTURE 8장):
+
+| 파일 | 역할 | 만든 방법 |
+|---|---|---|
+| `groom-body.png` | IMAGE 2 몸통 템플릿 — 하객은 이 몸에 얼굴·머리·옷만 바뀐다 | 신랑 대기 시트(`work/couple/groom-sprite.png`) 첫 칸 192px → 마젠타 바탕 → 2배 최근접(384px) → **좌우 반전** (하객은 신랑과 반대, 화면 왼쪽을 본다) |
+| `bride-style.png` | IMAGE 3 그림체 참고 — 얼굴 그리는 방식만 | 신부 대기 시트 첫 칸, 같은 방법 (반전 없음) |
+
+```python
+from PIL import Image, ImageOps
+cell = Image.open('work/couple/groom-sprite.png').convert('RGBA').crop((0, 0, 192, 192))
+bg = Image.new('RGBA', (192, 192), (255, 0, 255, 255)); bg.alpha_composite(cell)
+ImageOps.mirror(bg.convert('RGB').resize((384, 384), Image.NEAREST)).save('groom-body.png')
+```
+
+신랑·신부 그림을 바꾸면 이 두 장도 다시 만든다 (하객 그림체가 같이 바뀌므로 실제 후보를 몇 장 만들어 확인).
+
+**버린 방법 — 특징 없는 회색 옷 템플릿**: 처음엔 예시 사이트 캐릭터를 자세 참고로 넣어 AI Studio 에서 "평범한 회색 옷 마네킹" 을 뽑아 템플릿으로 썼다.
+생김새가 섞이지 않는 대신 결과가 템플릿처럼 밋밋하고 얼굴도 덜 닮아서 신랑·신부로 바꿨다. 예시 사이트 그림은 레포에 넣지 않았다.
 
 ## 2. 걷기 시트 4x3 (실험용)
 
@@ -105,8 +126,8 @@ Using this exact character, draw a walking sprite sheet as ONE image.
 `wedding-backend` 폴더에서:
 
 ```bash
-python tools/character-art/convert.py front tools/character-art/work/groom-gemini.png tools/character-art/work/groom.png
-python tools/character-art/convert.py sheet tools/character-art/work/groom-sheet-gemini.png tools/character-art/work/groom-sprite.png
+python tools/character-art/convert.py front tools/character-art/work/couple/groom-gemini.png tools/character-art/work/couple/groom.png
+python tools/character-art/convert.py sheet tools/character-art/work/couple/groom-sheet-gemini.png tools/character-art/work/couple/groom-sprite.png
 ```
 
 결과 옆에 2배로 키운 `*.preview.png` 가 생긴다. 체크무늬 위라 투명한 곳과 테두리를 확인하기 쉽다.

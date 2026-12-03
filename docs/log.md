@@ -8,6 +8,9 @@ type: Log
 
 ## 2026-12-04
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — Gemini 후보: 회색 템플릿 대신 좌우 반전 신랑(몸통) + 신부(그림체) 참고 그림, 프롬프트 v5(신랑 몸통에 입히기, 왼쪽 방향, 글자 금지). 후처리: 갇힌 배경을 번짐 빼기보다 먼저, 번짐 가장자리 8방향, 피부 0.18 밝히기. 근거: 같은 사진 3장으로 실제 호출 비교.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8장 — Gemini 결과 형식 PNG → JPEG (실제 API 는 JPEG 만 받음, 첫 실제 호출로 확인).
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — Gemini 후보: 스타일 템플릿을 두 번째 이미지로, 새 프롬프트(표정은 사진, 앉은·잘린 사진도 서 있게, 로고 제거, 여러 명이면 한 명).
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 7·10장 — 캐릭터 유효성 검사: 이름 10자·메시지 50자, 빈 값 `NAME_REQUIRED`/`DIALOGUE_REQUIRED`, 사진 없음 `PHOTO_REQUIRED`.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md), index — 프로젝트 이름에서 "도트" 를 빼 "웨딩 방명록" 으로 (화면 제목, 링크 미리보기 제목, 관리자 화면 제목).
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 마이그레이션 — `V10__wedding_time_1050.sql` 예식 시각 11:00 → 10:50.

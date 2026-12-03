@@ -29,7 +29,8 @@ public class GenerationConfig {
 				JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory();
 				requestFactory.setReadTimeout(gemini.timeout()); // 이미지 생성은 수십 초 걸릴 수 있다
 				RestClient http = restClientBuilder.baseUrl(GEMINI_BASE_URL).requestFactory(requestFactory).build();
-				yield new GeminiCandidateGenerator(http, gemini);
+				yield new GeminiCandidateGenerator(http, gemini,
+						resource(GeminiCandidateGenerator.BODY_TEMPLATE), resource(GeminiCandidateGenerator.STYLE_REFERENCE));
 			}
 			default -> throw new IllegalStateException("알 수 없는 후보 생성기: " + props.generation().candidates());
 		};
@@ -50,5 +51,18 @@ public class GenerationConfig {
 			case "fake" -> new FakeImageGenerator();
 			default -> throw new IllegalStateException("알 수 없는 스프라이트 생성기: " + props.generation().sprite());
 		};
+	}
+
+	/** 후보 생성 때 사진과 같이 보내는 참고 그림. jar 안에 들어 있어서 배포 환경과 상관없이 읽힌다 */
+	private static byte[] resource(String name) {
+		try (var in = GenerationConfig.class.getClassLoader().getResourceAsStream(name)) {
+			if (in == null) {
+				throw new IllegalStateException("참고 그림이 없습니다: " + name);
+			}
+			return in.readAllBytes();
+		}
+		catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
 	}
 }

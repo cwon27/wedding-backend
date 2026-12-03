@@ -52,7 +52,43 @@ public class ImagePostProcessor {
 	public byte[] candidate(byte[] image) {
 		BufferedImage src = toArgb(read(image));
 		removeBackground(src);
-		return png(fitBottomCenter(cropToContent(src), CHARACTER_SIZE));
+		BufferedImage fitted = fitBottomCenter(cropToContent(src), CHARACTER_SIZE);
+		brightenSkin(fitted);
+		return png(fitted);
+	}
+
+	/**
+	 * 피부를 흰색 쪽으로 이만큼 끌어올린다. AI 는 사진의 그늘·조명 때문에 피부를 신랑·신부보다 어둡고 노랗게 그리는 경향이 있고,
+	 * 프롬프트로 "밝게, 색 코드 #FDE4D2" 를 줘도 거의 따르지 않았다. 0.45 는 너무 하얗고 0.28 도 하얘서 0.18 로 정했다.
+	 */
+	static final double SKIN_LIGHTEN = 0.18;
+
+	/**
+	 * 피부색 범위(주황 계열 색상, 낮은 채도, 밝음, 빨강 > 초록 > 파랑)의 픽셀만 밝힌다. 빨강은 절반만 올려 노란기를 뺀다.
+	 * 머리카락(어두움), 파랑·흰 옷(색상·채도가 다름)은 건드리지 않는다. 베이지 옷이나 금발은 피부와 색이 겹쳐 같이 살짝 밝아질 수 있다.
+	 * 후보에만 한다 — 걷기 시트는 이미 밝힌 후보로 만들어서 두 번 하면 안 된다.
+	 */
+	static void brightenSkin(BufferedImage img) {
+		float[] hsb = new float[3];
+		for (int y = 0; y < img.getHeight(); y++) {
+			for (int x = 0; x < img.getWidth(); x++) {
+				int argb = img.getRGB(x, y);
+				int r = (argb >> 16) & 0xFF;
+				int g = (argb >> 8) & 0xFF;
+				int b = argb & 0xFF;
+				if (alpha(argb) == 0 || !(r > g && g > b)) {
+					continue;
+				}
+				java.awt.Color.RGBtoHSB(r, g, b, hsb);
+				boolean skin = hsb[0] >= 0.02f && hsb[0] <= 0.11f && hsb[1] >= 0.12f && hsb[1] <= 0.45f && hsb[2] >= 0.55f;
+				if (skin) {
+					int nr = (int) Math.round(r + (255 - r) * SKIN_LIGHTEN / 2);
+					int ng = (int) Math.round(g + (255 - g) * SKIN_LIGHTEN);
+					int nb = (int) Math.round(b + (255 - b) * SKIN_LIGHTEN);
+					img.setRGB(x, y, (argb & 0xFF000000) | (nr << 16) | (ng << 8) | nb);
+				}
+			}
+		}
 	}
 
 	public byte[] spriteSheet(byte[] image) {
@@ -62,7 +98,7 @@ public class ImagePostProcessor {
 	/**
 	 * 1) 테두리에서 시작해 배경색과 비슷한 픽셀을 따라가며(flood fill) 투명하게 만든다.
 	 * 2) 그래도 남은 픽셀 중 배경색과 아주 가까운 것(갇힌 배경)도 지운다.
-	 * 3) 배경이 마젠타면 가장자리에 물든 마젠타 빛을 뺀다 (removeMagentaSpill).
+	 * 3) 배경이 마젠타면 가장자리(바깥 + 갇힌 틈 둘레)에 물든 마젠타 빛을 뺀다 (removeMagentaSpill).
 	 * 배경을 마젠타로 요청하는 이유가 "옷에 거의 안 쓰이는 색" 이라서, 2) 가 옷을 지울 일은 드물다.
 	 */
 	static void removeBackground(BufferedImage img) {
@@ -101,9 +137,8 @@ public class ImagePostProcessor {
 		if (alpha(background) < 16) {
 			return; // 투명 배경이면 색으로 비교하지 않는다 (아래 isBackground 설명 참고)
 		}
-		if (isMagentaTint(background, 100)) {
-			removeMagentaSpill(img);
-		}
+		// 갇힌 배경을 번짐 빼기보다 먼저 지운다: 그래야 번짐 빼기가 갇힌 틈의 둘레도 "가장자리" 로 보고 보라 줄을 지운다
+		// (순서가 반대였을 때 실제 후보의 머리카락과 팔 사이에 보라 줄이 남았다)
 		for (int y = 0; y < h; y++) {
 			for (int x = 0; x < w; x++) {
 				int argb = img.getRGB(x, y);
@@ -111,6 +146,9 @@ public class ImagePostProcessor {
 					img.setRGB(x, y, TRANSPARENT);
 				}
 			}
+		}
+		if (isMagentaTint(background, 100)) {
+			removeMagentaSpill(img);
 		}
 	}
 
@@ -125,7 +163,8 @@ public class ImagePostProcessor {
 	private static void removeMagentaSpill(BufferedImage img) {
 		int w = img.getWidth();
 		int h = img.getHeight();
-		// 투명 픽셀에서 SPILL_EDGE 칸 안쪽까지 "가장자리" 로 표시한다 (한 칸씩 SPILL_EDGE 번 넓힌다)
+		// 투명 픽셀에서 SPILL_EDGE 칸 안쪽까지 "가장자리" 로 표시한다 (한 칸씩 SPILL_EDGE 번 넓힌다).
+		// 대각선까지 8방향으로 넓힌다 — 상하좌우로만 넓히면 모서리 픽셀은 거리가 두 배로 세어져 갇힌 틈 모서리에 보라 점이 남았다
 		boolean[] edge = new boolean[w * h];
 		for (int i = 0; i < w * h; i++) {
 			edge[i] = alpha(img.getRGB(i % w, i / w)) < 16;
@@ -135,10 +174,15 @@ public class ImagePostProcessor {
 			for (int y = 0; y < h; y++) {
 				for (int x = 0; x < w; x++) {
 					if (edge[y * w + x]) {
-						if (x > 0) grown[y * w + x - 1] = true;
-						if (x < w - 1) grown[y * w + x + 1] = true;
-						if (y > 0) grown[(y - 1) * w + x] = true;
-						if (y < h - 1) grown[(y + 1) * w + x] = true;
+						for (int dy = -1; dy <= 1; dy++) {
+							for (int dx = -1; dx <= 1; dx++) {
+								int nx = x + dx;
+								int ny = y + dy;
+								if (nx >= 0 && ny >= 0 && nx < w && ny < h) {
+									grown[ny * w + nx] = true;
+								}
+							}
+						}
 					}
 				}
 			}

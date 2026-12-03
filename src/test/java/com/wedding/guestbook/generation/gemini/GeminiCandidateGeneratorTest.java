@@ -34,6 +34,8 @@ class GeminiCandidateGeneratorTest {
 	private static final AppProperties.Gemini PROPS =
 			new AppProperties.Gemini("test-key", "gemini-nano-banana-2.1", "2026-05-20", Duration.ofSeconds(5));
 	private static final byte[] PHOTO = { 1, 2, 3 };
+	private static final byte[] BODY = { 7, 7 };
+	private static final byte[] STYLE = { 8, 8 };
 
 	private MockRestServiceServer server;
 	private GeminiCandidateGenerator generator;
@@ -42,8 +44,44 @@ class GeminiCandidateGeneratorTest {
 	void setUp() {
 		RestClient.Builder builder = RestClient.builder().baseUrl("https://generativelanguage.googleapis.com");
 		server = MockRestServiceServer.bindTo(builder).build();
-		generator = new GeminiCandidateGenerator(builder.build(), PROPS);
+		generator = new GeminiCandidateGenerator(builder.build(), PROPS, BODY, STYLE);
 	}
+
+	@Test
+	void 사진_다음에_몸통_템플릿과_그림체_참고를_보낸다() {
+		// 프롬프트가 "IMAGE 1 = 사람 사진, IMAGE 2 = 몸통(좌우 반전한 신랑), IMAGE 3 = 그림체(신부)" 로 부르므로 순서가 바뀌면 역할이 뒤집힌다
+		server.expect(requestTo(URL))
+				.andExpect(jsonPath("$.input.length()").value(4))
+				.andExpect(jsonPath("$.input[1].data").value(Base64.getEncoder().encodeToString(PHOTO)))
+				.andExpect(jsonPath("$.input[2].mime_type").value("image/png"))
+				.andExpect(jsonPath("$.input[2].data").value(Base64.getEncoder().encodeToString(BODY)))
+				.andExpect(jsonPath("$.input[3].mime_type").value("image/png"))
+				.andExpect(jsonPath("$.input[3].data").value(Base64.getEncoder().encodeToString(STYLE)))
+				.andRespond(withSuccess(IMAGE_RESPONSE, MediaType.APPLICATION_JSON));
+
+		generator.generateCandidate(PHOTO, "image/jpeg", 0);
+
+		server.verify();
+	}
+
+	@Test
+	void 프롬프트는_신랑_몸통에_사진_속_사람을_입히고_글자는_그리지_않게_한다() {
+		assertThat(GeminiCandidateGenerator.PROMPT)
+				.contains("IMAGE 1", "IMAGE 2", "IMAGE 3", "BODY TEMPLATE", "Facial expression", "NO LETTERS", "#FF00FF")
+				.doesNotContain("gentle smile"); // 표정은 사진을 따른다 (모두 같은 미소가 되지 않게)
+	}
+
+	@Test
+	void 참고_그림이_없으면_시작하지_않는다() {
+		assertThatThrownBy(() -> new GeminiCandidateGenerator(RestClient.create(), PROPS, new byte[0], STYLE))
+				.isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> new GeminiCandidateGenerator(RestClient.create(), PROPS, BODY, null))
+				.isInstanceOf(IllegalStateException.class);
+	}
+
+	private static final String IMAGE_RESPONSE = """
+			{ "steps": [ { "type": "model_output", "content": [ { "type": "image", "mime_type": "image/png", "data": "CQkJ" } ] } ] }
+			""";
 
 	@Test
 	void 사진과_프롬프트를_보내고_응답_이미지를_꺼낸다() {
@@ -58,6 +96,8 @@ class GeminiCandidateGeneratorTest {
 				.andExpect(jsonPath("$.input[1].mime_type").value("image/jpeg"))
 				.andExpect(jsonPath("$.input[1].data").value(Base64.getEncoder().encodeToString(PHOTO)))
 				.andExpect(jsonPath("$.response_format.type").value("image"))
+				// 실제 API 는 결과 형식으로 image/jpeg 만 받는다 (image/png 은 400 invalid_request, 2026-12-04 실제 호출로 확인)
+				.andExpect(jsonPath("$.response_format.mime_type").value("image/jpeg"))
 				.andRespond(withSuccess("""
 						{ "id": "abc", "steps": [
 						    { "type": "user_input" },
@@ -96,7 +136,7 @@ class GeminiCandidateGeneratorTest {
 	void API_키가_없으면_서버_시작부터_막는다() {
 		AppProperties.Gemini noKey = new AppProperties.Gemini("", "m", "r", Duration.ofSeconds(1));
 
-		assertThatThrownBy(() -> new GeminiCandidateGenerator(RestClient.create(), noKey))
+		assertThatThrownBy(() -> new GeminiCandidateGenerator(RestClient.create(), noKey, BODY, STYLE))
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessageContaining("GEMINI_API_KEY");
 	}
