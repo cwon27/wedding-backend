@@ -63,7 +63,7 @@ guest_character  ↔  guestCharacter / Character  ↔  /api/characters  ↔  Gue
 |---|---|---|
 | Java | 클래스명 = 파일명, 기능 패키지 안에 | `character/CharacterService.java` |
 | Java 테스트 | `src/test/java` 의 같은 패키지, `{대상}Test` | `generation/GenerationJobTest.java` |
-| TS (프론트) | camelCase 파일명 (기존 관례) | `createCharacter.ts`, `comingSoon.ts` |
+| TS (프론트) | camelCase 파일명 (기존 관례) | `createCharacter.ts`, `weddingInfo.ts` |
 | 문서 | 고정 문서는 대문자(`ARCHITECTURE.md`), 나머지는 kebab-case | `docs/conventions/naming.md` |
 
 # 용어 표
