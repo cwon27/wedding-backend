@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-04T11:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-04T12:00:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -16,7 +16,7 @@ sources:
   - { id: application-yml, resource: ../src/main/resources/application.yml, title: 설정 파일 }
 ---
 
-# 도트 웨딩 방명록 — 구조와 동작 설명 (백엔드)
+# 웨딩 방명록 — 구조와 동작 설명 (백엔드)
 
 > 프론트엔드 설명은 `wedding-frontend` 레포의 `docs/ARCHITECTURE.md` 에 있다.
 > 이 문서는 develop 브랜치의 코드를 설명한다. 구조가 바뀌면 함께 고친다 (갱신 시각은 위 `generated.at`, 변경 이력은 `docs/log.md`).

@@ -8,6 +8,7 @@ type: Log
 
 ## 2026-12-04
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md), index — 프로젝트 이름에서 "도트" 를 빼 "웨딩 방명록" 으로 (화면 제목, 링크 미리보기 제목, 관리자 화면 제목).
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 마이그레이션 — `V10__wedding_time_1050.sql` 예식 시각 11:00 → 10:50.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) StorageService — 갤러리 사진은 Vercel CDN 만 1년 보관(`GalleryCdnCacheFilter`), 하객 브라우저에는 no-store(웨딩 사진은 개인정보), 운영 CORS 허용 주소에 관리자 주소. 근거: 운영 사진 다운로드 측정(Vercel 경유 1.7~3초 vs Railway 직접 0.5초).
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 6·10·15장 — 기기 ID localStorage 사본(`X-Device-Id`), 관리자 캐릭터 숨기기, 숨긴 캐릭터 내용 숨김.

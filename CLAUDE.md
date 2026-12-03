@@ -4,7 +4,7 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 ## Status
 
-도트 웨딩 방명록의 백엔드(Spring Boot 4, Java 21, Gradle). 하객이 사진을 올리면 AI 가 픽셀 캐릭터 후보 4장을 만들고,
+웨딩 방명록의 백엔드(Spring Boot 4, Java 21, Gradle). 하객이 사진을 올리면 AI 가 픽셀 캐릭터 후보 4장을 만들고,
 고른 캐릭터로 걷기 스프라이트를 만들어 하객 화면(`wedding-frontend` 레포)에 내려준다.
 사진 없이는 만들 수 없다. 순서는 사진 → 후보(한 장씩 채워짐) → 고르며 이름·메시지 → 정원에서 입장 대기 (예시 방명록과 같음). 결과가 마음에 안 들어 다시 뽑는 기능은 없고, 생성에 실패했을 때만 다시 시도한다(기기당 5번).
 
