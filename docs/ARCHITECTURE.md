@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-03T09:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T11:00:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -193,6 +193,7 @@ create table guest_character (
 - `V7__wedding_info_gallery_and_200_guests.sql`: 하객 상한 200, 예식 정보 칸(장소·주소·교통·양가 계좌 jsonb), `gallery_photo` 표.
 - `V6__name_and_dialogue_after_choosing.sql`: 이름·메시지를 후보를 고를 때 받도록 바꿔서 `not null` 해제.
 - `V8__couple_messages.sql`: 신랑·신부 말풍선 멘트 칸 (15장).
+- `V9__gallery_photo_position.sql`: 갤러리 사진 순서 칸 (15장).
 - `V5__remove_preset_characters.sql`: 기본 캐릭터를 없애서 `preset` 컬럼 삭제. V3 을 고치지 않고 새 파일로 되돌렸다 (위 규칙).
   V1 의 `regen_count` 줄을 지우는 대신 새 파일을 만든 이유가 위 규칙이다.
 - Supabase 의 "automatic RLS" 옵션이 public 스키마에 함수(`rls_auto_enable`)를 만들어 두어 Flyway 가 "비어 있지 않은 DB" 라며 멈췄다.
@@ -622,7 +623,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 응답 해석, 이미지 없음 = 사진 거절, HTTP 오류는 재시도 대상, 키 누락 |
 | `DeviceIdFilterTest` | 쿠키 우선, 쿠키만 지웠으면 사본으로 같은 ID 되살리기, 형식이 틀린 사본 무시, 응답에 ID 싣기 |
 | `CharacterResponseTest` | 숨긴 캐릭터는 이름·메시지·그림을 빼고 내려주기 |
-| `GuestbookServiceTest` | 웨딩 사진 20장 상한, 신랑·신부 멘트 공백 정리·빈 값은 null·100자까지 저장·초과 거절 |
+| `GuestbookServiceTest` | 웨딩 사진 20장 상한, 사진 순서 저장·오래된 목록 거절·새 사진은 맨 뒤, 신랑·신부 멘트 공백 정리·빈 값은 null·100자까지 저장·초과 거절 |
 | `GenerationJobTest` | 실패와 멈춤 복구가 같은 재시도 규칙(최대 3회)을 따르는지, 사진 거절은 바로 FAILED |
 
 `CharacterGenerationProcessorTest` 는 DB 대신 Mockito 가짜 저장소와 메모리 파일 저장소를 쓴다.
@@ -728,6 +729,7 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 | `GET`, `PUT /api/admin/guestbook` | 관리자 | 예식 정보 읽기 / 저장 |
 | `POST /api/admin/gallery` (multipart) | 관리자 | 사진 추가. 20장이 차면 409 `GALLERY_FULL` |
 | `DELETE /api/admin/gallery/{id}` | 관리자 | 사진 삭제 (파일도 지움) |
+| `PUT /api/admin/gallery/order` | 관리자 | 사진 순서 저장: `{ photoIds: [...] }` 보여 줄 순서대로 전부. 지금 사진들과 다르면 400 `INVALID_ORDER` |
 | `GET /api/admin/characters` | 관리자 | 하객 캐릭터 전부 (숨긴 것 포함, 최신순, 내용 그대로) |
 | `PATCH /api/admin/characters/{id}` `{hidden}` | 관리자 | 숨기기 / 다시 보이기 |
 
@@ -745,4 +747,7 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
   값이 바뀌면 `@PreUpdate` 가 `updatedAt` 을 갱신해 하객 화면의 since 폴링(10초)이 알아챈다.
   하객용 목록(`CharacterResponse.of`)은 숨긴 캐릭터의 이름·메시지·그림을 빼고 `hidden: true` 만 보낸다 (개발자 도구로도 못 보게). 관리자용은 `full`.
   숨겨도 200명 상한에는 그대로 센다 — 숨기면 자리가 비는 식이면 도배하고 숨기기를 반복할 수 있다.
+- **갤러리 순서 (V9)**: `gallery_photo.position` (1부터). 하객 화면·관리자 모두 `position, id` 순으로 받는다. 새 사진은 맨 뒤(`max + 1`).
+  V9 는 이미 올린 사진에 올린 순서(id)대로 1, 2, 3 … 을 매긴다. 순서 저장은 보낸 목록이 지금 사진들과 **정확히 같을 때만**(빠짐·추가·중복 없음) —
+  다른 창에서 사진을 지우거나 올린 뒤의 오래된 목록으로 저장하면 자리가 꼬여서다. 바뀐 자리는 트랜잭션 끝에 변경 감지로 한꺼번에 저장된다.
 - 하객 상한은 V7 에서 200 으로 낮췄다. 늘리려면 새 마이그레이션으로 `max_characters` 를 바꾼다.

@@ -12,6 +12,7 @@ type: Log
 
 ## 2026-12-03
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·15장 — V9 갤러리 사진 순서(`position`), `PUT /api/admin/gallery/order`.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md), index — 프로젝트 이름을 "도트 웨딩 방명록" 으로 (예시 사이트 이름 "Pixel Guestbook / 픽셀 방명록" 과 겹치지 않게).
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 15장 — 신랑·신부 멘트 상한 40 → 100자.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·15장 — V8 신랑·신부 말풍선 멘트(공백 정리, 40자 상한).

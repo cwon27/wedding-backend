@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.mock.web.MockMultipartFile;
 
 import com.wedding.guestbook.character.GuestCharacterRepository;
@@ -73,5 +75,60 @@ class GuestbookServiceTest {
 	private static GuestbookInfo info(String groomMessage, String brideMessage) {
 		return new GuestbookInfo("문형준", "김채송", null, null, null, null, null, null, List.of(), List.of(), groomMessage,
 				brideMessage);
+	}
+
+	@Test
+	void 웨딩_사진_순서를_바꾸면_보낸_순서대로_자리가_매겨진다() {
+		givenGuestbook();
+		GalleryPhoto a = photo(1, 1), b = photo(2, 2), c = photo(3, 3);
+		when(photos.findByGuestbookIdOrderByPositionAscIdAsc(1L)).thenReturn(List.of(a, b, c));
+
+		service.reorderPhotos(List.of(3L, 1L, 2L));
+
+		assertThat(c.getPosition()).isEqualTo(1);
+		assertThat(a.getPosition()).isEqualTo(2);
+		assertThat(b.getPosition()).isEqualTo(3);
+	}
+
+	@Test
+	void 지금_사진들과_다른_목록으로는_순서를_바꾸지_않는다() {
+		givenGuestbook();
+		when(photos.findByGuestbookIdOrderByPositionAscIdAsc(1L)).thenReturn(List.of(photo(1, 1), photo(2, 2)));
+
+		// 빠진 사진, 없는 사진, 같은 사진 두 번 (다른 창에서 지웠거나 올린 뒤의 오래된 목록)
+		for (List<Long> stale : List.of(List.of(1L), List.of(1L, 2L, 9L), List.of(1L, 1L))) {
+			assertThatThrownBy(() -> service.reorderPhotos(stale))
+					.isInstanceOf(ApiException.class)
+					.hasFieldOrPropertyWithValue("code", "INVALID_ORDER");
+		}
+	}
+
+	@Test
+	void 새로_올린_사진은_맨_뒤에_붙는다() {
+		givenGuestbook();
+		when(photos.maxPosition(1L)).thenReturn(5);
+		when(photos.save(any())).thenAnswer(inv -> {
+			GalleryPhoto saved = inv.getArgument(0);
+			ReflectionTestUtils.setField(saved, "id", 7L); // DB 가 매기는 id 흉내
+			return saved;
+		});
+
+		service.addPhoto(new MockMultipartFile("photo", "a.jpg", "image/jpeg", new byte[] { 1 }));
+
+		ArgumentCaptor<GalleryPhoto> saved = ArgumentCaptor.forClass(GalleryPhoto.class);
+		verify(photos).save(saved.capture());
+		assertThat(saved.getValue().getPosition()).isEqualTo(6);
+	}
+
+	private void givenGuestbook() {
+		Guestbook guestbook = mock(Guestbook.class);
+		when(guestbook.getId()).thenReturn(1L);
+		when(guestbooks.findFirstByOrderByIdAsc()).thenReturn(Optional.of(guestbook));
+	}
+
+	private static GalleryPhoto photo(long id, int position) {
+		GalleryPhoto photo = new GalleryPhoto(1L, "gallery/" + id + ".jpg", position);
+		ReflectionTestUtils.setField(photo, "id", id);
+		return photo;
 	}
 }

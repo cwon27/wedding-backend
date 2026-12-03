@@ -25,11 +25,19 @@ public class GalleryPhoto {
 
 	private String imageKey;
 
+	/** 보여 줄 순서 (1부터). 관리자가 바꿀 수 있다. 하객 화면은 1번부터 보여 준다 */
+	private int position;
+
 	@Column(insertable = false, updatable = false)
 	private OffsetDateTime createdAt;
 
-	GalleryPhoto(Long guestbookId, String imageKey) {
+	GalleryPhoto(Long guestbookId, String imageKey, int position) {
 		this.guestbookId = guestbookId;
 		this.imageKey = imageKey;
+		this.position = position;
+	}
+
+	void moveTo(int position) {
+		this.position = position;
 	}
 }

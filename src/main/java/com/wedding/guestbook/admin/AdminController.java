@@ -56,6 +56,16 @@ public class AdminController {
 		return service.addPhoto(photo);
 	}
 
+	/** 사진 순서 바꾸기: 보여 줄 순서대로 사진 id 목록 (지금 사진들과 정확히 같아야 한다) */
+	@PutMapping("/gallery/order")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void reorderPhotos(@RequestBody GalleryOrderRequest request) {
+		service.reorderPhotos(request.photoIds());
+	}
+
+	public record GalleryOrderRequest(List<Long> photoIds) {
+	}
+
 	@DeleteMapping("/gallery/{id}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void deletePhoto(@PathVariable long id) {

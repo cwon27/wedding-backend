@@ -2,9 +2,11 @@ package com.wedding.guestbook.guestbook;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -82,7 +84,7 @@ public class GuestbookService {
 
 	@Transactional(readOnly = true)
 	public List<Photo> gallery() {
-		return photos.findByGuestbookIdOrderByIdAsc(guestbook().getId()).stream()
+		return photos.findByGuestbookIdOrderByPositionAscIdAsc(guestbook().getId()).stream()
 				.map(p -> new Photo(p.getId(), storage.publicUrl(p.getImageKey())))
 				.toList();
 	}
@@ -99,8 +101,27 @@ public class GuestbookService {
 		}
 		String key = "gallery/%s.%s".formatted(UUID.randomUUID(), extension);
 		storage.put(key, bytes(file), file.getContentType());
-		GalleryPhoto photo = photos.save(new GalleryPhoto(guestbook.getId(), key));
+		GalleryPhoto photo = photos.save(new GalleryPhoto(guestbook.getId(), key, photos.maxPosition(guestbook.getId()) + 1)); // 맨 뒤에
 		return new Photo(photo.getId(), storage.publicUrl(key));
+	}
+
+	/**
+	 * 관리자가 정한 순서로 자리를 다시 매긴다 (보낸 목록의 첫 사진이 1번).
+	 * 목록이 지금 사진들과 정확히 같아야 한다 — 다른 창에서 사진을 지우거나 올린 뒤의 오래된 목록으로
+	 * 순서를 저장하면 빠진 사진의 자리가 꼬인다. 그럴 땐 새로고침하라고 400.
+	 * 바뀐 자리는 트랜잭션이 끝날 때 변경 감지로 한꺼번에 저장된다.
+	 */
+	@Transactional
+	public void reorderPhotos(List<Long> photoIds) {
+		List<GalleryPhoto> current = photos.findByGuestbookIdOrderByPositionAscIdAsc(guestbook().getId());
+		Map<Long, GalleryPhoto> byId = current.stream().collect(Collectors.toMap(GalleryPhoto::getId, p -> p));
+		boolean sameSet = photoIds != null && photoIds.size() == current.size() && new HashSet<>(photoIds).equals(byId.keySet());
+		if (!sameSet) {
+			throw ApiException.badRequest("INVALID_ORDER", "사진 목록이 바뀌었어요. 새로고침한 뒤 다시 해 주세요.");
+		}
+		for (int i = 0; i < photoIds.size(); i++) {
+			byId.get(photoIds.get(i)).moveTo(i + 1);
+		}
 	}
 
 	@Transactional
