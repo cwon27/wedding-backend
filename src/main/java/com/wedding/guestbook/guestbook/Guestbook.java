@@ -59,6 +59,11 @@ public class Guestbook {
 	@JdbcTypeCode(SqlTypes.JSON)
 	private List<Account> brideAccounts = new ArrayList<>();
 
+	/** 신랑·신부 말풍선 멘트 (관리자 입력, 각 1개) */
+	private String groomMessage;
+
+	private String brideMessage;
+
 	@Column(insertable = false, updatable = false)
 	private OffsetDateTime createdAt;
 
@@ -78,5 +83,7 @@ public class Guestbook {
 		transitParking = info.transitParking();
 		groomAccounts = new ArrayList<>(info.groomAccounts());
 		brideAccounts = new ArrayList<>(info.brideAccounts());
+		groomMessage = info.groomMessage();
+		brideMessage = info.brideMessage();
 	}
 }

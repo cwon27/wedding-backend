@@ -23,6 +23,9 @@ public class GuestbookService {
 
 	/** 웨딩 갤러리 최대 장수. 하객 폰이 한 번에 받는 양을 생각해 제한한다 */
 	public static final int MAX_GALLERY_PHOTOS = 20;
+
+	/** 신랑·신부 말풍선 멘트 최대 글자 수 (하객 메시지 100자보다 짧게: 단상 위 말풍선이 두 줄 안에 들어가게) */
+	public static final int MAX_COUPLE_MESSAGE_LENGTH = 40;
 	private static final Map<String, String> PHOTO_EXTENSIONS = Map.of(
 			"image/jpeg", "jpg", "image/png", "png", "image/webp", "webp");
 
@@ -52,8 +55,22 @@ public class GuestbookService {
 		guestbook.updateInfo(new GuestbookInfo(info.groomName().strip(), info.brideName().strip(), info.weddingAt(),
 				info.venueName(), info.venueAddress(), info.transitSubway(), info.transitBus(), info.transitParking(),
 				info.groomAccounts() == null ? List.of() : info.groomAccounts(),
-				info.brideAccounts() == null ? List.of() : info.brideAccounts()));
+				info.brideAccounts() == null ? List.of() : info.brideAccounts(), coupleMessage(info.groomMessage()),
+				coupleMessage(info.brideMessage())));
 		return GuestbookInfo.of(guestbook);
+	}
+
+	/** 앞뒤 공백을 지우고, 비었으면 null (= 기본 멘트만 나온다). 너무 길면 400 */
+	private static String coupleMessage(String message) {
+		if (isBlank(message)) {
+			return null;
+		}
+		String stripped = message.strip();
+		if (stripped.length() > MAX_COUPLE_MESSAGE_LENGTH) {
+			throw ApiException.badRequest("INVALID_INFO",
+					"신랑·신부 멘트는 %d자까지 쓸 수 있어요.".formatted(MAX_COUPLE_MESSAGE_LENGTH));
+		}
+		return stripped;
 	}
 
 	@Transactional(readOnly = true)

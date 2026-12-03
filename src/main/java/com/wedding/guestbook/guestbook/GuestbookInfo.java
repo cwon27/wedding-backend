@@ -17,10 +17,14 @@ public record GuestbookInfo(
 		String transitBus,
 		String transitParking,
 		List<Guestbook.Account> groomAccounts,
-		List<Guestbook.Account> brideAccounts) {
+		List<Guestbook.Account> brideAccounts,
+		/** 정원 단상 위 신랑·신부 말풍선에 기본 멘트와 번갈아 나오는 멘트 (각 1개, 없으면 null) */
+		String groomMessage,
+		String brideMessage) {
 
 	static GuestbookInfo of(Guestbook g) {
 		return new GuestbookInfo(g.getGroomName(), g.getBrideName(), g.getWeddingAt(), g.getVenueName(), g.getVenueAddress(),
-				g.getTransitSubway(), g.getTransitBus(), g.getTransitParking(), g.getGroomAccounts(), g.getBrideAccounts());
+				g.getTransitSubway(), g.getTransitBus(), g.getTransitParking(), g.getGroomAccounts(), g.getBrideAccounts(),
+				g.getGroomMessage(), g.getBrideMessage());
 	}
 }

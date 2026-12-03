@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-03T01:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T06:00:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -192,6 +192,7 @@ create table guest_character (
 - `V4__failure_reason_and_retry.sql`: `failure_reason`(실패 이유), `retry_count`(실패 후 다시 만들기 횟수) 추가.
 - `V7__wedding_info_gallery_and_200_guests.sql`: 하객 상한 200, 예식 정보 칸(장소·주소·교통·양가 계좌 jsonb), `gallery_photo` 표.
 - `V6__name_and_dialogue_after_choosing.sql`: 이름·메시지를 후보를 고를 때 받도록 바꿔서 `not null` 해제.
+- `V8__couple_messages.sql`: 신랑·신부 말풍선 멘트 칸 (15장).
 - `V5__remove_preset_characters.sql`: 기본 캐릭터를 없애서 `preset` 컬럼 삭제. V3 을 고치지 않고 새 파일로 되돌렸다 (위 규칙).
   V1 의 `regen_count` 줄을 지우는 대신 새 파일을 만든 이유가 위 규칙이다.
 - Supabase 의 "automatic RLS" 옵션이 public 스키마에 함수(`rls_auto_enable`)를 만들어 두어 Flyway 가 "비어 있지 않은 DB" 라며 멈췄다.
@@ -612,6 +613,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `CharacterServiceTest` | 사진만으로 만들기 시작, 고를 때 이름·메시지 저장, 빈 이름 거절, 만드는 중에도 저장된 후보부터 내려주기 |
 | `ImagePostProcessorTest` | 배경 제거, 자르기, 바닥 정렬, 외곽선 안쪽 색 보존, 작은 이미지 확대 금지 |
 | `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 응답 해석, 이미지 없음 = 사진 거절, HTTP 오류는 재시도 대상, 키 누락 |
+| `GuestbookServiceTest` | 웨딩 사진 20장 상한, 신랑·신부 멘트 공백 정리·빈 값은 null·40자 초과 거절 |
 | `GenerationJobTest` | 실패와 멈춤 복구가 같은 재시도 규칙(최대 3회)을 따르는지, 사진 거절은 바로 FAILED |
 
 `CharacterGenerationProcessorTest` 는 DB 대신 Mockito 가짜 저장소와 메모리 파일 저장소를 쓴다.
@@ -711,7 +713,7 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 
 | API | 누가 | 하는 일 |
 |---|---|---|
-| `GET /api/guestbook` | 하객 화면 | 예식 정보: 이름, 일시, 장소·주소, 지하철·버스·주차, 양가 계좌 목록 |
+| `GET /api/guestbook` | 하객 화면 | 예식 정보: 이름, 일시, 장소·주소, 지하철·버스·주차, 양가 계좌 목록, 신랑·신부 말풍선 멘트 |
 | `GET /api/gallery` | 하객 화면 | 웨딩 사진 목록 (최대 20장) |
 | `GET /api/admin/status` | 관리자 | 캐릭터 수 / 상한(200), 사진 수 / 상한(20) |
 | `GET`, `PUT /api/admin/guestbook` | 관리자 | 예식 정보 읽기 / 저장 |
@@ -725,4 +727,7 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
   - 서버에 값이 없으면 관리자 API 전체를 403 으로 막는다. 설정을 빠뜨린 채 배포해도 열린 채로 남지 않게.
   - 비교는 `MessageDigest.isEqual` (입력과 상관없이 같은 시간): 응답 시간 차이로 한 글자씩 맞춰 보는 공격을 막는다.
   - CORS 사전 요청(OPTIONS)에는 헤더가 없어서 검사하지 않는다.
+- **신랑·신부 말풍선 멘트 (V8)**: `groom_message`, `bride_message` 각 1개. 하객 화면이 기본 멘트와 번갈아 보여 준다.
+  저장할 때 앞뒤 공백을 지우고, 비었으면 null(기본 멘트만), 40자(`MAX_COUPLE_MESSAGE_LENGTH`)를 넘으면 400 `INVALID_INFO`.
+  컬럼은 varchar(100) 으로 여유 있게 두고 길이는 서비스가 검사한다 (상한을 바꿀 때 마이그레이션이 필요 없게).
 - 하객 상한은 V7 에서 200 으로 낮췄다. 늘리려면 새 마이그레이션으로 `max_characters` 를 바꾼다.

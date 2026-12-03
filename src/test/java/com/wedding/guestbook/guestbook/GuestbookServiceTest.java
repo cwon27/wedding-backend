@@ -1,5 +1,6 @@
 package com.wedding.guestbook.guestbook;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -7,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
@@ -35,5 +37,31 @@ class GuestbookServiceTest {
 				.isInstanceOf(ApiException.class)
 				.hasFieldOrPropertyWithValue("code", "GALLERY_FULL");
 		verify(storage, never()).put(any(), any(), any());
+	}
+
+	@Test
+	void 신랑_신부_멘트는_앞뒤_공백을_지우고_비어_있으면_없는_것으로_저장한다() {
+		Guestbook guestbook = new Guestbook();
+		when(guestbooks.findFirstByOrderByIdAsc()).thenReturn(Optional.of(guestbook));
+
+		GuestbookInfo saved = service.updateInfo(info("  와 주셔서 고마워요  ", "   "));
+
+		assertThat(saved.groomMessage()).isEqualTo("와 주셔서 고마워요");
+		assertThat(saved.brideMessage()).isNull();
+	}
+
+	@Test
+	void 신랑_신부_멘트가_너무_길면_거절한다() {
+		when(guestbooks.findFirstByOrderByIdAsc()).thenReturn(Optional.of(new Guestbook()));
+		String tooLong = "가".repeat(GuestbookService.MAX_COUPLE_MESSAGE_LENGTH + 1);
+
+		assertThatThrownBy(() -> service.updateInfo(info(null, tooLong)))
+				.isInstanceOf(ApiException.class)
+				.hasFieldOrPropertyWithValue("code", "INVALID_INFO");
+	}
+
+	private static GuestbookInfo info(String groomMessage, String brideMessage) {
+		return new GuestbookInfo("문형준", "김채송", null, null, null, null, null, null, List.of(), List.of(), groomMessage,
+				brideMessage);
 	}
 }

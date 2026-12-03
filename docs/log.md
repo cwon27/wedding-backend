@@ -8,6 +8,7 @@ type: Log
 
 ## 2026-12-03
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·15장 — V8 신랑·신부 말풍선 멘트(공백 정리, 40자 상한).
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 12장 — 신랑·신부 대기 애니메이션 완성, 하객 화면 단상에 표시. `convert.py sheet` 는 줄마다 다른 캐릭터 크기를 키에 맞춰 맞춘다.
 
 ## 2026-12-02
