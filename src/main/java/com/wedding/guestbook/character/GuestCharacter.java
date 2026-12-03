@@ -105,6 +105,11 @@ public class GuestCharacter {
 		failureReason = reason;
 	}
 
+	/** 관리자 숨김. 바뀌면 @PreUpdate 가 updatedAt 을 갱신해서, 하객 화면의 since 폴링이 알아채고 정원에서 뺀다 */
+	void setHidden(boolean value) {
+		hidden = value;
+	}
+
 	public int retriesLeft() {
 		return Math.max(0, MAX_RETRIES - retryCount);
 	}

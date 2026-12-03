@@ -6,6 +6,10 @@ type: Log
 
 <!-- 최신 날짜가 위. 한 줄에 무엇을, 어느 문서에, 근거가 무엇인지. -->
 
+## 2026-12-04
+
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 6·10·15장 — 기기 ID localStorage 사본(`X-Device-Id`), 관리자 캐릭터 숨기기, 숨긴 캐릭터 내용 숨김.
+
 ## 2026-12-03
 
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·15장 — V8 신랑·신부 말풍선 멘트(공백 정리, 40자 상한).

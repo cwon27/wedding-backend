@@ -21,6 +21,8 @@ public interface GuestCharacterRepository extends JpaRepository<GuestCharacter, 
 
 	long countByGuestbookId(Long guestbookId);
 
+	List<GuestCharacter> findByGuestbookIdOrderByCreatedAtDesc(Long guestbookId);
+
 	/** 후보 선택. 마찬가지로 "선택 중" 상태일 때 한 번만 성공한다 */
 	@Modifying(clearAutomatically = true)
 	@Query("""

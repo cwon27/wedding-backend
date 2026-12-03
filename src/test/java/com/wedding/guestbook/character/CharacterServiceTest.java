@@ -108,6 +108,28 @@ class CharacterServiceTest {
 	}
 
 	/** 이 기기에 이미 있는 캐릭터 (상태만 원하는 값으로) */
+	@Test
+	void 관리자가_숨기거나_다시_보이게_할_수_있다() {
+		GuestCharacter character = existing(CharacterStatus.COMPLETE);
+		when(characters.findById(character.getId())).thenReturn(Optional.of(character));
+
+		service.setHidden(character.getId(), true);
+		assertThat(character.isHidden()).isTrue();
+
+		service.setHidden(character.getId(), false);
+		assertThat(character.isHidden()).isFalse();
+	}
+
+	@Test
+	void 없는_캐릭터를_숨기면_404() {
+		java.util.UUID unknown = java.util.UUID.randomUUID();
+		when(characters.findById(unknown)).thenReturn(Optional.empty());
+
+		assertThatThrownBy(() -> service.setHidden(unknown, true))
+				.isInstanceOf(ApiException.class)
+				.hasFieldOrPropertyWithValue("code", "NO_CHARACTER");
+	}
+
 	private GuestCharacter existing(CharacterStatus status) {
 		GuestCharacter character = GuestCharacter.create(1L, DEVICE);
 		ReflectionTestUtils.setField(character, "status", status); // 상태 전이는 다른 테스트가 확인한다

@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-03T06:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-04T01:00:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -277,7 +277,14 @@ public MyCharacterResponse mine(@DeviceId String deviceId) { ... }
 
 스프링이 컨트롤러를 부를 때 `@DeviceId` 파라미터를 리졸버에게 채워 달라고 하고, 리졸버는 필터가 붙여 둔 값을 넣는다.
 
-**한계**: 카카오톡 인앱 브라우저와 Safari 는 쿠키를 따로 쓰고, 시크릿 모드도 새 기기로 보인다.
+**쿠키만 지운 경우 (localStorage 사본)**: 필터가 응답 헤더 `X-Device-Id` 로 기기 ID 를 알려 주고, 하객 화면이 localStorage 에 보관했다가
+매 요청에 같은 헤더로 보낸다. **쿠키가 없을 때만** 이 사본으로 같은 ID 를 되살리고 쿠키를 다시 준다 (쿠키가 있으면 쿠키가 이긴다).
+- 보안: 쿠키 값도 원래 사용자가 바꿀 수 있는 값이라 헤더를 받아 줘도 새로 열리는 구멍은 없다. 남의 ID 를 쓰려면 무작위 UUID(122비트)를 맞혀야 한다.
+  HttpOnly 쿠키와 달리 localStorage 는 페이지 스크립트가 읽을 수 있지만, 기기 ID 로 할 수 있는 일은 "내 캐릭터" 진행뿐이고 하객 입력은 HTML 로 해석하지 않아(XSS 없음) 훔칠 길이 없다.
+- UUID 검사는 `UUID.fromString(v).toString().equalsIgnoreCase(v)` — `fromString` 만으로는 "1-1-1-1-1" 같은 짧은 값도 통과한다.
+- 다른 주소에서 부를 때도 읽을 수 있게 CORS `exposedHeaders` 에 넣었다.
+
+**한계**: 카카오톡 인앱 브라우저와 Safari 는 쿠키와 localStorage 를 따로 쓰고, 시크릿 모드나 "사이트 데이터 전체 삭제" 는 사본까지 지워서 새 기기로 보인다.
 결혼식 하객 용도라 허용하고, 대신 방명록 최대 인원(`max_characters`)으로 비용 상한을 둔다.
 IP 차단(식장 와이파이를 같이 씀)이나 브라우저 지문(같은 기종 아이폰끼리 겹침)은 정상 하객을 막을 수 있어 쓰지 않는다.
 
@@ -610,9 +617,11 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `FakeImageGeneratorTest` | 가짜 생성기가 64px 후보, 4x3 시트를 만드는지 |
 | `CharacterGenerationProcessorTest` | 빠진 칸만 다시 만들기, 성공한 장 보관, 일부 거절이면 있는 후보로 고르기, 모두 거절이면 거절 예외, 포기 시 처리, 원본 사진 삭제 시점 |
 | `GuestCharacterTest` | 다시 만들기 횟수(5), 실패 이유, 사진 떼어 내기 |
-| `CharacterServiceTest` | 사진만으로 만들기 시작, 고를 때 이름·메시지 저장, 빈 이름 거절, 만드는 중에도 저장된 후보부터 내려주기 |
+| `CharacterServiceTest` | 사진만으로 만들기 시작, 고를 때 이름·메시지 저장, 빈 이름 거절, 만드는 중에도 저장된 후보부터 내려주기, 관리자 숨기기·되돌리기, 없는 캐릭터 404 |
 | `ImagePostProcessorTest` | 배경 제거, 자르기, 바닥 정렬, 외곽선 안쪽 색 보존, 작은 이미지 확대 금지 |
 | `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 응답 해석, 이미지 없음 = 사진 거절, HTTP 오류는 재시도 대상, 키 누락 |
+| `DeviceIdFilterTest` | 쿠키 우선, 쿠키만 지웠으면 사본으로 같은 ID 되살리기, 형식이 틀린 사본 무시, 응답에 ID 싣기 |
+| `CharacterResponseTest` | 숨긴 캐릭터는 이름·메시지·그림을 빼고 내려주기 |
 | `GuestbookServiceTest` | 웨딩 사진 20장 상한, 신랑·신부 멘트 공백 정리·빈 값은 null·40자 초과 거절 |
 | `GenerationJobTest` | 실패와 멈춤 복구가 같은 재시도 규칙(최대 3회)을 따르는지, 사진 거절은 바로 FAILED |
 
@@ -660,7 +669,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | Gemini 실제 호출 | 코드·테스트 완료. 크레딧 충전 후 실제 확인 필요 |
 | 걷기 애니메이션 (PixelLab) | 미착수. 지금은 fake 시트라 고른 캐릭터와 모양이 다름 |
 | 신랑·신부 캐릭터 | 정지 그림 + 대기 애니메이션 시트 완성 (`tools/character-art`). 하객 화면 단상 위에 표시 (프론트 `scene/couple.ts`) |
-| 관리자 API | 없음 |
+| 관리자 API | 예식 정보, 갤러리, 현황, 캐릭터 숨기기 (15장) |
 | 배포 (Railway), 저장소 (Cloudflare R2) | 미착수 / 지금은 로컬 폴더 |
 
 **알려진 약점**
@@ -719,6 +728,8 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 | `GET`, `PUT /api/admin/guestbook` | 관리자 | 예식 정보 읽기 / 저장 |
 | `POST /api/admin/gallery` (multipart) | 관리자 | 사진 추가. 20장이 차면 409 `GALLERY_FULL` |
 | `DELETE /api/admin/gallery/{id}` | 관리자 | 사진 삭제 (파일도 지움) |
+| `GET /api/admin/characters` | 관리자 | 하객 캐릭터 전부 (숨긴 것 포함, 최신순, 내용 그대로) |
+| `PATCH /api/admin/characters/{id}` `{hidden}` | 관리자 | 숨기기 / 다시 보이기 |
 
 - **계좌는 jsonb 한 칸**: 계좌 수가 정해져 있지 않아 `[{holder, bank, number}]` 목록을 `@JdbcTypeCode(SqlTypes.JSON)` 으로 저장한다.
   표를 따로 만들 만큼 따로 조회할 일이 없다.
@@ -730,4 +741,8 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 - **신랑·신부 말풍선 멘트 (V8)**: `groom_message`, `bride_message` 각 1개. 하객 화면이 기본 멘트와 번갈아 보여 준다.
   저장할 때 앞뒤 공백을 지우고, 비었으면 null(기본 멘트만), 40자(`MAX_COUPLE_MESSAGE_LENGTH`)를 넘으면 400 `INVALID_INFO`.
   컬럼은 varchar(100) 으로 여유 있게 두고 길이는 서비스가 검사한다 (상한을 바꿀 때 마이그레이션이 필요 없게).
+- **캐릭터 숨기기**: 부적절한 이름·메시지나 같은 사람의 중복 캐릭터를 정원에서 뺀다. 지우지 않아 되돌릴 수 있다.
+  값이 바뀌면 `@PreUpdate` 가 `updatedAt` 을 갱신해 하객 화면의 since 폴링(10초)이 알아챈다.
+  하객용 목록(`CharacterResponse.of`)은 숨긴 캐릭터의 이름·메시지·그림을 빼고 `hidden: true` 만 보낸다 (개발자 도구로도 못 보게). 관리자용은 `full`.
+  숨겨도 200명 상한에는 그대로 센다 — 숨기면 자리가 비는 식이면 도배하고 숨기기를 반복할 수 있다.
 - 하객 상한은 V7 에서 200 으로 낮췄다. 늘리려면 새 마이그레이션으로 `max_characters` 를 바꾼다.

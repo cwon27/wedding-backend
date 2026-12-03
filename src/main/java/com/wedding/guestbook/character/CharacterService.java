@@ -149,6 +149,21 @@ public class CharacterService {
 		return candidates.findByCharacterIdAndRoundOrderBySlot(character.getId(), CANDIDATE_ROUND);
 	}
 
+	/** 관리자: 캐릭터 숨기기 / 다시 보이기. 숨겨도 하객 상한(200명)에는 그대로 센다 (지웠다 다시 만드는 도배를 막으려고) */
+	@Transactional
+	public GuestCharacter setHidden(UUID characterId, boolean hidden) {
+		GuestCharacter character = characters.findById(characterId)
+				.orElseThrow(() -> ApiException.notFound("NO_CHARACTER", "캐릭터를 찾을 수 없어요."));
+		character.setHidden(hidden);
+		return character;
+	}
+
+	/** 관리자: 이 방명록의 모든 캐릭터 (숨긴 것 포함, 최신순) */
+	@Transactional(readOnly = true)
+	public List<GuestCharacter> allForAdmin() {
+		return characters.findByGuestbookIdOrderByCreatedAtDesc(guestbook().getId());
+	}
+
 	/** 대기 순번. 대기 중이면 1부터, 생성 중이면 0, 그 외는 null */
 	@Transactional(readOnly = true)
 	public Long queuePosition(GuestCharacter character) {
