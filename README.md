@@ -1,6 +1,6 @@
 # wedding-backend
 
-픽셀 방명록 백엔드 (Spring Boot 4, Java 21, Gradle). 프론트엔드는 `wedding-frontend` 레포.
+도트 웨딩 방명록 백엔드 (Spring Boot 4, Java 21, Gradle). 프론트엔드는 `wedding-frontend` 레포.
 
 [pixelguestbook.com](https://pixelguestbook.com) 에서 영감을 받아 직접 설계·구현했습니다 (그림, 코드, 폰트는 모두 직접 만들거나 공식 라이선스로 사용).
 

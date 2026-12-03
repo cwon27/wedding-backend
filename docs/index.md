@@ -2,7 +2,7 @@
 type: Index
 ---
 
-# 픽셀 웨딩 방명록 (백엔드) — Knowledge Docs
+# 도트 웨딩 방명록 (백엔드) — Knowledge Docs
 
 이 저장소에 대한 지식: 무엇이고, 어떻게 동작하고, 코드를 어떤 규칙으로 쓰는지.
 프론트엔드 문서는 `wedding-frontend` 레포의 `docs/index.md` 에서 시작한다.
