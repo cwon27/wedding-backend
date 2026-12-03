@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-04T12:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-04T13:00:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -322,7 +322,10 @@ List<GuestCharacter> changed = since == null
 예시 방명록과 같은 순서로 바꿨다: 사진 → 후보 → 고르면서 이름·메시지 입력.
 
 - 사진을 올린 순간에는 이름·메시지가 없다. `V6` 에서 `name`, `dialogue` 컬럼의 `not null` 을 풀었다.
-- 이름·메시지 검사(1~20자, 1~100자)는 `choose()` 맨 앞에서 한다. 잘못되면 조건부 UPDATE 전에 400 `INVALID_TEXT`.
+- 이름·메시지 검사는 `choose()` 맨 앞에서 한다 (앞뒤 공백을 뺀 글자 수). 비었으면 400 `NAME_REQUIRED` / `DIALOGUE_REQUIRED`("이름을 입력해 주세요."),
+  이름 10자·메시지 50자(`MAX_NAME_LENGTH` / `MAX_DIALOGUE_LENGTH`, 하객 화면 `@wedding/api` 와 같은 값)를 넘으면 400 `INVALID_TEXT`("이름은 10자까지 쓸 수 있어요."). 모두 조건부 UPDATE 전이라 아무것도 바뀌지 않는다.
+  컬럼은 V1 의 varchar(20) / varchar(100) 그대로 — 상한을 줄이는 것은 서비스 검사만으로 충분하다.
+- 사진이 없거나 빈 파일이면 `create()` 가 400 `PHOTO_REQUIRED`("사진을 선택해 주세요."), 사진이 아닌 형식이면 `INVALID_PHOTO`. 저장·대기열 등록 전에 막는다.
 - 조건부 UPDATE 가 `imageKey`, `name`, `dialogue`, `status` 를 한 문장으로 바꾼다. 연타해도 한 번만 성공한다.
 - 정원(`GET /api/characters`)은 모든 상태를 내려주고, 프론트가 **이름이 있는(= 고른) 캐릭터만** 보여 준다.
 - `currentCandidates()` 는 만드는 중(`PENDING_CANDIDATES`)에도 지금까지 저장된 후보를 내려준다. 후보는 칸마다 따로 저장되므로
@@ -623,7 +626,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `FakeImageGeneratorTest` | 가짜 생성기가 64px 후보, 4x3 시트를 만드는지 |
 | `CharacterGenerationProcessorTest` | 빠진 칸만 다시 만들기, 성공한 장 보관, 일부 거절이면 있는 후보로 고르기, 모두 거절이면 거절 예외, 포기 시 처리, 원본 사진 삭제 시점 |
 | `GuestCharacterTest` | 다시 만들기 횟수(5), 실패 이유, 사진 떼어 내기 |
-| `CharacterServiceTest` | 사진만으로 만들기 시작, 고를 때 이름·메시지 저장, 빈 이름 거절, 만드는 중에도 저장된 후보부터 내려주기, 관리자 숨기기·되돌리기, 없는 캐릭터 404 |
+| `CharacterServiceTest` | 사진만으로 만들기 시작, 사진 없으면 `PHOTO_REQUIRED`, 고를 때 이름·메시지 저장, 빈 이름·메시지 거절, 이름 10자·메시지 50자 경계(공백 제외), 만드는 중에도 저장된 후보부터 내려주기, 관리자 숨기기·되돌리기, 없는 캐릭터 404 |
 | `ImagePostProcessorTest` | 배경 제거, 자르기, 바닥 정렬, 외곽선 안쪽 색 보존, 작은 이미지 확대 금지 |
 | `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 응답 해석, 이미지 없음 = 사진 거절, HTTP 오류는 재시도 대상, 키 누락 |
 | `DeviceIdFilterTest` | 쿠키 우선, 쿠키만 지웠으면 사본으로 같은 ID 되살리기, 형식이 틀린 사본 무시, 응답에 ID 싣기 |

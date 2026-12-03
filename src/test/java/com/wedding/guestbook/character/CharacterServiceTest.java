@@ -81,14 +81,70 @@ class CharacterServiceTest {
 	}
 
 	@Test
-	void 이름이_비어_있으면_고르지_않는다() {
+	void 이름이_비어_있으면_이름을_입력하라고_한다() {
+		assertChooseRejected("   ", "축하해요", "NAME_REQUIRED", "이름을 입력해 주세요.");
+	}
+
+	@Test
+	void 축하_메시지가_비어_있으면_메시지를_입력하라고_한다() {
+		assertChooseRejected("하객", null, "DIALOGUE_REQUIRED", "축하 메시지를 입력해 주세요.");
+	}
+
+	@Test
+	void 이름은_10자까지() {
+		assertChooseRejected("가".repeat(11), "축하해요", "INVALID_TEXT", "이름은 10자까지 쓸 수 있어요.");
+		assertThat(chooseSucceeds("가".repeat(10), "축하해요")).isTrue();
+	}
+
+	@Test
+	void 축하_메시지는_50자까지() {
+		assertChooseRejected("하객", "가".repeat(51), "INVALID_TEXT", "축하 메시지는 50자까지 쓸 수 있어요.");
+		assertThat(chooseSucceeds("하객", "가".repeat(50))).isTrue();
+	}
+
+	@Test
+	void 길이는_앞뒤_공백을_뺀_글자로_센다() {
+		assertThat(chooseSucceeds("  " + "가".repeat(10) + "  ", "축하해요")).isTrue();
+	}
+
+	@Test
+	void 사진이_없으면_사진을_선택하라고_하고_아무것도_만들지_않는다() {
+		MockMultipartFile empty = new MockMultipartFile("photo", "p.jpg", "image/jpeg", new byte[0]);
+		for (MockMultipartFile missing : new MockMultipartFile[] { null, empty }) {
+			assertThatThrownBy(() -> service.create(DEVICE, missing))
+					.isInstanceOf(ApiException.class)
+					.hasFieldOrPropertyWithValue("code", "PHOTO_REQUIRED")
+					.hasMessage("사진을 선택해 주세요.");
+		}
+		verify(storage, never()).put(any(), any(), any());
+		verify(jobs, never()).save(any());
+	}
+
+	@Test
+	void 사진이_아닌_파일은_형식을_안내한다() {
+		MockMultipartFile text = new MockMultipartFile("photo", "a.txt", "text/plain", new byte[] { 1 });
+		assertThatThrownBy(() -> service.create(DEVICE, text))
+				.isInstanceOf(ApiException.class)
+				.hasFieldOrPropertyWithValue("code", "INVALID_PHOTO");
+	}
+
+	private void assertChooseRejected(String name, String dialogue, String code, String message) {
 		GuestCharacter character = existing(CharacterStatus.CHOOSING);
 		when(candidates.findById(7L)).thenReturn(Optional.of(new CharacterCandidate(character.getId(), 0, 0, "k")));
 
-		assertThatThrownBy(() -> service.choose(DEVICE, 7L, "   ", "축하해요"))
+		assertThatThrownBy(() -> service.choose(DEVICE, 7L, name, dialogue))
 				.isInstanceOf(ApiException.class)
-				.hasFieldOrPropertyWithValue("code", "INVALID_TEXT");
+				.hasFieldOrPropertyWithValue("code", code)
+				.hasMessage(message);
 		verify(characters, never()).choose(any(), any(), any(), any(), any(), any(), any());
+	}
+
+	private boolean chooseSucceeds(String name, String dialogue) {
+		GuestCharacter character = existing(CharacterStatus.CHOOSING);
+		when(candidates.findById(7L)).thenReturn(Optional.of(new CharacterCandidate(character.getId(), 0, 0, "k")));
+		when(characters.choose(any(), anyString(), anyString(), anyString(), any(), any(), any())).thenReturn(1);
+		service.choose(DEVICE, 7L, name, dialogue);
+		return true;
 	}
 
 	@Test

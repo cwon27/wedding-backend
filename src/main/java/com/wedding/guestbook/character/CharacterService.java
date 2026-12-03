@@ -32,8 +32,9 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class CharacterService {
 
-	private static final int MAX_NAME_LENGTH = 20;
-	private static final int MAX_DIALOGUE_LENGTH = 100;
+	/** 하객 화면(@wedding/api 의 CHARACTER_*_MAX_LENGTH)과 같은 값. 이름표·말풍선에 한 줄 안팎으로 들어가는 길이 */
+	static final int MAX_NAME_LENGTH = 10;
+	static final int MAX_DIALOGUE_LENGTH = 50;
 	private static final short CANDIDATE_ROUND = 0;
 	private static final Map<String, String> PHOTO_EXTENSIONS = Map.of(
 			"image/jpeg", "jpg", "image/png", "png", "image/webp", "webp");
@@ -121,8 +122,8 @@ public class CharacterService {
 	/** 후보를 고르면서 이름과 메시지를 함께 저장 → 걷기 스프라이트시트 생성 대기열에 등록 */
 	@Transactional
 	public void choose(String deviceId, long candidateId, String name, String dialogue) {
-		String validName = text(name, "이름", MAX_NAME_LENGTH);
-		String validDialogue = text(dialogue, "축하 메시지", MAX_DIALOGUE_LENGTH);
+		String validName = text(name, MAX_NAME_LENGTH, "NAME_REQUIRED", "이름을", "이름은");
+		String validDialogue = text(dialogue, MAX_DIALOGUE_LENGTH, "DIALOGUE_REQUIRED", "축하 메시지를", "축하 메시지는");
 		GuestCharacter character = mine(deviceId);
 		CharacterCandidate candidate = candidates.findById(candidateId)
 				.filter(c -> c.getCharacterId().equals(character.getId()))
@@ -211,16 +212,26 @@ public class CharacterService {
 		}
 	}
 
-	private static String text(String value, String label, int maxLength) {
+	/**
+	 * 앞뒤 공백을 뺀 글자 수로 검사한다. 비었으면 {requiredCode}, 길면 INVALID_TEXT.
+	 * 조사(을/를, 은/는)는 말마다 달라서 부르는 쪽이 붙여서 준다.
+	 */
+	private static String text(String value, int maxLength, String requiredCode, String objectLabel, String topicLabel) {
 		String trimmed = value == null ? "" : value.strip();
-		if (trimmed.isEmpty() || trimmed.length() > maxLength) {
-			throw ApiException.badRequest("INVALID_TEXT", "%s은(는) 1~%d자로 적어 주세요.".formatted(label, maxLength));
+		if (trimmed.isEmpty()) {
+			throw ApiException.badRequest(requiredCode, "%s 입력해 주세요.".formatted(objectLabel));
+		}
+		if (trimmed.length() > maxLength) {
+			throw ApiException.badRequest("INVALID_TEXT", "%s %d자까지 쓸 수 있어요.".formatted(topicLabel, maxLength));
 		}
 		return trimmed;
 	}
 
 	private static String photoExtension(MultipartFile photo) {
-		String extension = photo == null || photo.isEmpty() ? null : PHOTO_EXTENSIONS.get(photo.getContentType());
+		if (photo == null || photo.isEmpty()) {
+			throw ApiException.badRequest("PHOTO_REQUIRED", "사진을 선택해 주세요.");
+		}
+		String extension = PHOTO_EXTENSIONS.get(photo.getContentType());
 		if (extension == null) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PHOTO", "JPG, PNG, WEBP 사진만 올릴 수 있어요.");
 		}
