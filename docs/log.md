@@ -12,6 +12,7 @@ type: Log
 
 ## 2026-12-03
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 13장 — gradlew 실행 권한 문제로 Railway 빌드 실패 → 수정.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 13장 — Railway 배포 메모 (PORT, Volume, 운영 환경변수).
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·15장 — V9 갤러리 사진 순서(`position`), `PUT /api/admin/gallery/order`.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md), index — 프로젝트 이름을 "도트 웨딩 방명록" 으로 (예시 사이트 이름 "Pixel Guestbook / 픽셀 방명록" 과 겹치지 않게).

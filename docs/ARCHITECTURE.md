@@ -704,6 +704,8 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 
 - `main` 브랜치를 Railway 가 레포의 `Dockerfile` 로 빌드해 배포한다 (지역 Singapore, 운영 DB 는 별도 Supabase `wedding-guestbook-prod`).
 - 포트는 Railway 가 `PORT` 환경변수로 정해 준다 → `server.port: ${PORT:8080}` (로컬은 8080).
+- 첫 배포가 빌드 11초 만에 실패했다: Windows 에서 커밋한 `gradlew` 에 실행 권한이 없어서(`100644`) 리눅스 빌드가 `Permission denied`.
+  git 에 실행 권한을 주고(`git update-index --chmod=+x gradlew`), `Dockerfile` 에도 `RUN chmod +x gradlew` 를 넣어 다시 빠져도 괜찮게 했다.
 - 사진 파일은 아직 `storage/` 폴더(`LocalStorageService`)라, Railway Volume 을 `/app/storage` 에 붙여야 재배포해도 남는다 (R2 로 옮기기 전까지).
 - 운영 환경변수: `DB_URL`/`DB_USERNAME`/`DB_PASSWORD`(운영 DB), `ADMIN_TOKEN`(개발용과 다른 긴 값), `DEVICE_COOKIE_SECURE=true`, `CORS_ALLOWED_ORIGINS=https://wedding.cwon.dev`.
 
