@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-03T11:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T12:00:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -699,6 +699,13 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 이미지 생성기는 `.env` 의 `CANDIDATE_GENERATOR` (`fake` | `gemini`), `SPRITE_GENERATOR` (`fake`) 로 고른다.
 
 ---
+
+### 배포 (Railway)
+
+- `main` 브랜치를 Railway 가 레포의 `Dockerfile` 로 빌드해 배포한다 (지역 Singapore, 운영 DB 는 별도 Supabase `wedding-guestbook-prod`).
+- 포트는 Railway 가 `PORT` 환경변수로 정해 준다 → `server.port: ${PORT:8080}` (로컬은 8080).
+- 사진 파일은 아직 `storage/` 폴더(`LocalStorageService`)라, Railway Volume 을 `/app/storage` 에 붙여야 재배포해도 남는다 (R2 로 옮기기 전까지).
+- 운영 환경변수: `DB_URL`/`DB_USERNAME`/`DB_PASSWORD`(운영 DB), `ADMIN_TOKEN`(개발용과 다른 긴 값), `DEVICE_COOKIE_SECURE=true`, `CORS_ALLOWED_ORIGINS=https://wedding.cwon.dev`.
 
 ## 14. 공부 순서와 확인 질문
 
