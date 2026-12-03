@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-03T12:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-04T11:00:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -187,13 +187,14 @@ create table guest_character (
 **Flyway** 는 이 SQL 파일들을 자동 실행하는 도구다. 서버가 시작할 때 `flyway_schema_history` 를 보고 아직 실행하지 않은 파일만 실행한다.
 테이블을 바꾸려면 기존 파일을 고치지 말고 `V3__...sql` 을 새로 추가한다 (실행된 파일을 고치면 Flyway 가 오류를 낸다).
 
-- `V2__seed_guestbook.sql`: 방명록 데이터(문형준 ♥ 김채송, 2027-04-10 11:00 KST)
+- `V2__seed_guestbook.sql`: 방명록 데이터(문형준 ♥ 김채송, 2027-04-10 11:00 KST — V10 에서 10:50 으로 바꿨다)
 - `V3__preset_characters_and_no_regeneration.sql`: `regen_count` 컬럼 삭제, `preset` 컬럼 추가 (기본 캐릭터, V5 에서 다시 삭제).
 - `V4__failure_reason_and_retry.sql`: `failure_reason`(실패 이유), `retry_count`(실패 후 다시 만들기 횟수) 추가.
 - `V7__wedding_info_gallery_and_200_guests.sql`: 하객 상한 200, 예식 정보 칸(장소·주소·교통·양가 계좌 jsonb), `gallery_photo` 표.
 - `V6__name_and_dialogue_after_choosing.sql`: 이름·메시지를 후보를 고를 때 받도록 바꿔서 `not null` 해제.
 - `V8__couple_messages.sql`: 신랑·신부 말풍선 멘트 칸 (15장).
 - `V9__gallery_photo_position.sql`: 갤러리 사진 순서 칸 (15장).
+- `V10__wedding_time_1050.sql`: 예식 시각 11:00 → 10:50 (관리자 화면에서 이미 바꿨으면 그대로)
 - `V5__remove_preset_characters.sql`: 기본 캐릭터를 없애서 `preset` 컬럼 삭제. V3 을 고치지 않고 새 파일로 되돌렸다 (위 규칙).
   V1 의 `regen_count` 줄을 지우는 대신 새 파일을 만든 이유가 위 규칙이다.
 - Supabase 의 "automatic RLS" 옵션이 public 스키마에 함수(`rls_auto_enable`)를 만들어 두어 Flyway 가 "비어 있지 않은 DB" 라며 멈췄다.
@@ -599,6 +600,10 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 
 **StorageService**: 파일 저장을 인터페이스로 감쌌다. 지금은 `LocalStorageService` 가 `storage/` 폴더에 저장하고 `/files/...` 로 내려준다.
 배포할 때 `S3StorageService` 를 만들어 갈아끼운다. 주소는 상대 경로(`/files/...`)라 프론트 개발 서버의 프록시를 그대로 탄다.
+**캐시**: 갤러리 사진(`/files/gallery/**`)은 **Vercel CDN(서울)만 1년 보관**하고(`GalleryCdnCacheFilter` 가 `Vercel-CDN-Cache-Control: max-age=31536000`),
+하객 브라우저에는 `Cache-Control: no-store` (`LocalStorageService.GALLERY_BROWSER_CACHE`) — 웨딩 사진이 하객 폰에 남지 않게. `Vercel-CDN-Cache-Control` 은 Vercel 만 읽고 브라우저에 넘기지 않는다.
+운영에서 하객 → Vercel 서울 → Railway 싱가포르를 매번 왕복하면 530KB 사진 한 장이 1.7~3초 걸렸다 (Railway 직접은 0.5초).
+사진마다 새 UUID 키라 같은 주소의 내용이 바뀌지 않아 오래 보관해도 안전하다. 캐릭터 파일(`characters/**`)은 다시 만들기 때 같은 키(`sprite.png`, 후보 칸)에 덮어써서 보관하지 않는다.
 
 **오류 응답**: `ApiException(상태코드, 코드, 메시지)` 를 던지면 `ApiExceptionHandler`(`@RestControllerAdvice`)가 같은 모양으로 응답한다.
 
@@ -707,7 +712,7 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 - 첫 배포가 빌드 11초 만에 실패했다: Windows 에서 커밋한 `gradlew` 에 실행 권한이 없어서(`100644`) 리눅스 빌드가 `Permission denied`.
   git 에 실행 권한을 주고(`git update-index --chmod=+x gradlew`), `Dockerfile` 에도 `RUN chmod +x gradlew` 를 넣어 다시 빠져도 괜찮게 했다.
 - 사진 파일은 아직 `storage/` 폴더(`LocalStorageService`)라, Railway Volume 을 `/app/storage` 에 붙여야 재배포해도 남는다 (R2 로 옮기기 전까지).
-- 운영 환경변수: `DB_URL`/`DB_USERNAME`/`DB_PASSWORD`(운영 DB), `ADMIN_TOKEN`(개발용과 다른 긴 값), `DEVICE_COOKIE_SECURE=true`, `CORS_ALLOWED_ORIGINS=https://wedding.cwon.dev`.
+- 운영 환경변수: `DB_URL`/`DB_USERNAME`/`DB_PASSWORD`(운영 DB), `ADMIN_TOKEN`(개발용과 다른 긴 값), `DEVICE_COOKIE_SECURE=true`, `CORS_ALLOWED_ORIGINS=https://wedding.cwon.dev,https://wedding-admin.cwon.dev` (하객·관리자 화면 둘 다. Vercel rewrite 가 브라우저의 Origin 헤더를 그대로 넘기므로 같은 주소처럼 보여도 Spring 은 CORS 검사를 한다. 빠지면 저장·업로드만 403 "Invalid CORS request").
 
 ## 14. 공부 순서와 확인 질문
 
