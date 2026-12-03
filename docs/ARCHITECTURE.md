@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-02T08:30:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-03T01:00:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -657,7 +657,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 |---|---|
 | Gemini 실제 호출 | 코드·테스트 완료. 크레딧 충전 후 실제 확인 필요 |
 | 걷기 애니메이션 (PixelLab) | 미착수. 지금은 fake 시트라 고른 캐릭터와 모양이 다름 |
-| 신랑·신부 캐릭터 | 그림 완성 (`tools/character-art`). 화면에 세우는 기능은 미착수 |
+| 신랑·신부 캐릭터 | 정지 그림 + 대기 애니메이션 시트 완성 (`tools/character-art`). 하객 화면 단상 위에 표시 (프론트 `scene/couple.ts`) |
 | 관리자 API | 없음 |
 | 배포 (Railway), 저장소 (Cloudflare R2) | 미착수 / 지금은 로컬 폴더 |
 

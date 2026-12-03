@@ -151,31 +151,88 @@ def front(src: Image.Image) -> Image.Image:
 def sheet(src: Image.Image) -> Image.Image:
     """4x3 시트 → 768x576.
 
+    칸은 똑같이 나누지 않고 캐릭터 사이의 빈 배경으로 찾는다 (find_cells).
     칸마다 따로 자르면 프레임마다 캐릭터 크기와 위치가 달라져 걸을 때 덜덜 떨린다.
-    그래서 모든 칸의 캐릭터를 감싸는 공통 영역(칸 기준 좌표)을 구해 같은 위치로 자르고,
+    그래서 칸마다 캐릭터 키를 같게 맞춘 뒤, 발 기준 공통 영역으로 같은 위치를 잘라
     같은 배율로 줄여 바닥에 붙인다.
     """
     img = remove_background(src)
-    cell_w = img.width / SPRITE_COLUMNS
-    cell_h = img.height / SPRITE_ROWS
-    cells = [img.crop((round(c * cell_w), round(r * cell_h), round((c + 1) * cell_w), round((r + 1) * cell_h)))
-             for r in range(SPRITE_ROWS) for c in range(SPRITE_COLUMNS)]
+    cells = [img.crop(box) for box in find_cells(img)]
 
-    boxes = [content_box(cell) for cell in cells]
-    if any(b is None for b in boxes):
-        empty = [i for i, b in enumerate(boxes) if b is None]
-        raise SystemExit(f'빈 칸이 있어요 (0부터 센 칸 번호: {empty}). 4열 x 3행으로 그려졌는지 확인해 주세요.')
-    left = min(b[0] for b in boxes)
-    top = min(b[1] for b in boxes)
-    right = max(b[2] for b in boxes)
-    bottom = max(b[3] for b in boxes)
-    scale = min(1.0, CHARACTER_SIZE / (right - left), CHARACTER_SIZE / (bottom - top))
+    # 칸마다 캐릭터 위치가 다르다(AI 는 칸 안 여백을 고르게 그리지 않는다). 그래서 칸 기준이 아니라
+    # 캐릭터의 "발" 기준으로 맞춘다: 맨 아랫부분(발, 드레스 끝)의 가운데를 기준점으로 삼아 모든 칸을 같은 크기로 자른다.
+    # 팔을 뻗거나 부케를 들어도 발은 그대로라, 이 기준이면 재생할 때 좌우·위아래로 떨리지 않는다.
+    boxes = []
+    for i, cell in enumerate(cells):
+        box = content_box(cell)
+        if box is None:
+            raise SystemExit(f'빈 칸이 있어요 (0부터 센 칸 번호: {i}). 4열 x 3행으로 그려졌는지 확인해 주세요.')
+        boxes.append(box)
+
+    # AI 는 줄마다 캐릭터를 조금씩 다른 크기로 그린다 (신부 시트: 첫 줄이 약 6% 작음).
+    # 같은 배율로 줄이면 그 차이가 그대로 남아 재생할 때 커졌다 작아졌다 한다.
+    # 머리 꼭대기~발 높이는 동작과 상관없이 같아야 하므로(손과 부케가 머리 위로 올라가지 않는 동작),
+    # 칸마다 키가 가장 큰 칸과 같아지도록 먼저 늘린다.
+    tallest = max(b - t for _, t, _, b in boxes)
+    for i, (cell, (_, t, _, b)) in enumerate(zip(cells, boxes)):
+        if b - t < tallest:
+            factor = tallest / (b - t)
+            cells[i] = cell.resize((round(cell.width * factor), round(cell.height * factor)), Image.LANCZOS)
+
+    anchors = []
+    for cell in cells:
+        box = content_box(cell)
+        left, top, right, bottom = box
+        alpha = np.asarray(cell.getchannel('A')) >= 16
+        feet = alpha[max(top, bottom - max(2, (bottom - top) // 10)):bottom]  # 아래 10%
+        xs = np.nonzero(feet.any(axis=0))[0]
+        anchors.append(((xs[0] + xs[-1] + 1) / 2, bottom, left, top, right))
+    half_w = max(max(cx - l, r - cx) for cx, _, l, _, r in anchors)
+    height = max(b - t for _, b, _, t, _ in anchors)
+    scale = min(1.0, CHARACTER_SIZE / (half_w * 2), CHARACTER_SIZE / height)
 
     out = Image.new('RGBA', (CHARACTER_SIZE * SPRITE_COLUMNS, CHARACTER_SIZE * SPRITE_ROWS), (0, 0, 0, 0))
-    for i, cell in enumerate(cells):
-        frame = fit_bottom_center(cell.crop((left, top, right, bottom)), CHARACTER_SIZE, scale)
+    for i, (cell, (cx, bottom, *_)) in enumerate(zip(cells, anchors)):
+        # 칸 밖으로 나가는 부분은 투명으로 채워진다 (RGBA crop)
+        crop = cell.crop((round(cx - half_w), round(bottom - height), round(cx + half_w), round(bottom)))
+        frame = fit_bottom_center(crop, CHARACTER_SIZE, scale)
         out.paste(frame, ((i % SPRITE_COLUMNS) * CHARACTER_SIZE, (i // SPRITE_COLUMNS) * CHARACTER_SIZE))
     return out
+
+
+def find_cells(img: Image.Image):
+    """12칸의 자르기 영역 (left, top, right, bottom).
+
+    AI 는 칸 간격을 똑같이 그리지 않는다 (위 여백이 크고 캐릭터가 아래로 쏠리는 등).
+    그래서 4x3 으로 똑같이 나누지 않고, 캐릭터 사이의 빈 배경(투명한 줄)을 찾아 실제 캐릭터 위치로 나눈다.
+    1) 가로 줄: 투명하지 않은 픽셀이 있는 y 를 구간으로 묶어 가장 큰 3개 = 3줄
+    2) 각 줄 안에서 같은 방법으로 x 구간 4개 = 4칸
+    빈 배경으로 나뉘지 않으면(캐릭터끼리 붙어 있음) 예전처럼 똑같이 나눈다.
+    """
+    alpha = np.asarray(img.getchannel('A')) >= 16
+
+    def bands(filled, count, length):
+        spans, start = [], None
+        for i, on in enumerate(list(filled) + [False]):
+            if on and start is None:
+                start = i
+            elif not on and start is not None:
+                spans.append((start, i))
+                start = None
+        # 작은 부스러기(흩날린 점 등)는 빼고 큰 구간만, 위치 순서대로
+        spans = sorted(sorted(spans, key=lambda s: s[1] - s[0], reverse=True)[:count])
+        if len(spans) != count:
+            step = length / count
+            return [(round(i * step), round((i + 1) * step)) for i in range(count)]
+        # 구간 사이 빈 곳의 가운데를 경계로 삼아 칸을 넓게 잡는다 (머리카락·드레스 끝이 잘리지 않게)
+        edges = [0] + [(spans[i][1] + spans[i + 1][0]) // 2 for i in range(count - 1)] + [length]
+        return [(edges[i], edges[i + 1]) for i in range(count)]
+
+    boxes = []
+    for top, bottom in bands(alpha.any(axis=1), SPRITE_ROWS, img.height):
+        for left, right in bands(alpha[top:bottom].any(axis=0), SPRITE_COLUMNS, img.width):
+            boxes.append((left, top, right, bottom))
+    return boxes
 
 
 def preview(img: Image.Image, cell: int | None = None) -> Image.Image:

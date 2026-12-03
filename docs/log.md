@@ -6,6 +6,10 @@ type: Log
 
 <!-- 최신 날짜가 위. 한 줄에 무엇을, 어느 문서에, 근거가 무엇인지. -->
 
+## 2026-12-03
+
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 12장 — 신랑·신부 대기 애니메이션 완성, 하객 화면 단상에 표시. `convert.py sheet` 는 줄마다 다른 캐릭터 크기를 키에 맞춰 맞춘다.
+
 ## 2026-12-02
 
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) — 15장 추가: 예식 정보·웨딩 갤러리·관리자 API, 관리자 토큰 필터, V7 (상한 200).
