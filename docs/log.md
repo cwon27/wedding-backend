@@ -8,6 +8,9 @@ type: Log
 
 ## 2026-12-04
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·7·10장 — 캐릭터 만들기 동의: 필수(개인정보 수집·이용, 국외 이전)는 서버도 확인(`CONSENT_REQUIRED`), `V11` 로 `consented_at`·`portfolio_consent` 저장. 근거: 사용자 결정.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 7·8·10장 — 워커 동시 처리 3개(`CONCURRENCY`), 자리가 다 차면 새 만들기 거절(`GENERATION_BUSY`, `GET /api/characters/capacity`), 실패한 캐릭터의 사진 1시간 뒤 삭제(`FailedPhotoCleanup`). 근거: 사용자 결정.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — 생성 실패 기록에서 사진 Base64 제거(`ErrorSummary`), HTTP 클라이언트 로그 수준 INFO 고정. 근거: 사진은 개인정보라 로그·오류 기록에도 남으면 안 됨(사용자 요청).
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8장 — 캐릭터 후보 4장 → 1장(고르는 단계 없음). 머리 비율 검사를 0.44~0.52 범위로(머리가 너무 큰 것도 다시), 둘 다 틀리면 목표 0.48 에 가까운 쪽. 후보 프롬프트 v8: 목표 모습(48 블록, 한 블록 외곽선, 2~3 단색)과 머리 크기 범위. 근거: 사용자가 고른 기준(0.49 좋음, 0.43·0.54 틀림), 사진 4장 x 2번 실제 호출.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 0·8·10·12·13장 — 걷기 시트를 Gemini 로: 6포즈 한 장(3x2, 2K) → `WalkSheetAssembler` 가 크기(머리 폭 + 목 아래 늘리기)·방향(칸마다 후보와 비교)·배치표(`WALK_LAYOUT`)로 12칸 시트. 후보: 얼굴 없는 몸통 템플릿(`body-template.png`), 프롬프트 v7(꼬마 비율 45%), 머리 비율 0.42 미만이면 한 번 더, AI 원본 보관. 근거: 사진 4장 실험 + 로컬 실제 호출로 하객 1명 전체 흐름 확인.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — Gemini 후보: 회색 템플릿 대신 좌우 반전 신랑(몸통) + 신부(그림체) 참고 그림, 프롬프트 v5(신랑 몸통에 입히기, 왼쪽 방향, 글자 금지). 후처리: 갇힌 배경을 번짐 빼기보다 먼저, 번짐 가장자리 8방향, 피부 0.18 밝히기. 근거: 같은 사진 3장으로 실제 호출 비교.

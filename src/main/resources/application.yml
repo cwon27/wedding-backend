@@ -61,3 +61,12 @@ app:
       model: ${GEMINI_MODEL:gemini-nano-banana-2.1}
       api-revision: "2026-05-20" # 따옴표 없으면 YAML 이 날짜로 읽는다
       timeout: 180s # 걷기 포즈는 2K 라 후보(1K)보다 오래 걸린다
+
+# 하객 사진은 개인정보라 로그에 남으면 안 된다. HTTP 클라이언트·메시지 변환기는 DEBUG 에서 요청 본문(Gemini 에 보내는 사진 Base64)을
+# 찍을 수 있어서, 누가 전체 로그 수준을 DEBUG 로 올려도 이 둘은 INFO 를 넘지 않게 고정한다 (더 구체적인 설정이 이긴다)
+logging:
+  level:
+    org.springframework.web: INFO
+    org.springframework.http: INFO
+    org.apache.hc: INFO
+    jdk.internal.httpclient: INFO

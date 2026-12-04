@@ -33,6 +33,8 @@ import com.wedding.guestbook.storage.StorageService;
 class CharacterServiceTest {
 
 	private static final String DEVICE = "device-1";
+	/** 필수 동의(개인정보 수집·이용, 국외 이전)만 한 하객 */
+	private static final CharacterService.Consent AGREED = new CharacterService.Consent(true, true, false);
 
 	private final GuestbookRepository guestbooks = mock(GuestbookRepository.class);
 	private final GuestCharacterRepository characters = mock(GuestCharacterRepository.class);
@@ -53,7 +55,7 @@ class CharacterServiceTest {
 
 	@Test
 	void 사진만으로_만들기를_시작한다_이름과_메시지는_고를_때_받는다() {
-		GuestCharacter created = service.create(DEVICE, photo());
+		GuestCharacter created = service.create(DEVICE, photo(), AGREED);
 
 		assertThat(created.getName()).isNull();
 		assertThat(created.getDialogue()).isNull();
@@ -62,6 +64,58 @@ class CharacterServiceTest {
 		ArgumentCaptor<GenerationJob> job = ArgumentCaptor.forClass(GenerationJob.class);
 		verify(jobs).save(job.capture());
 		assertThat(job.getValue().getType()).isEqualTo(GenerationJob.Type.CANDIDATES);
+	}
+
+	@Test
+	void 필수_동의가_없으면_만들_수_없다() {
+		// 화면이 체크박스로 먼저 막지만, 화면을 거치지 않은 요청도 있을 수 있어 서버가 한 번 더 확인한다
+		for (CharacterService.Consent missing : List.of(
+				new CharacterService.Consent(false, true, true),
+				new CharacterService.Consent(true, false, true))) {
+			assertThatThrownBy(() -> service.create(DEVICE, photo(), missing))
+					.isInstanceOf(ApiException.class)
+					.extracting("code").isEqualTo("CONSENT_REQUIRED");
+		}
+		verify(storage, never()).put(anyString(), any(), anyString()); // 동의 없이는 사진을 받아 두지도 않는다
+	}
+
+	@Test
+	void 동의한_시각과_포트폴리오_동의_여부를_저장한다() {
+		java.time.OffsetDateTime before = java.time.OffsetDateTime.now();
+
+		GuestCharacter agreed = service.create(DEVICE, photo(), new CharacterService.Consent(true, true, true));
+
+		assertThat(agreed.getConsentedAt()).isAfterOrEqualTo(before);
+		assertThat(agreed.isPortfolioConsent()).isTrue();
+	}
+
+	@Test
+	void 포트폴리오_동의는_선택이라_안_해도_만들_수_있다() {
+		GuestCharacter created = service.create(DEVICE, photo(), AGREED);
+
+		assertThat(created.isPortfolioConsent()).isFalse();
+		assertThat(created.getStatus()).isEqualTo(CharacterStatus.PENDING_CANDIDATES);
+	}
+
+	@Test
+	void 동시에_만들고_있는_작업이_다_차면_새로_만들기를_막는다() {
+		// 서버는 AI 작업을 동시에 GenerationWorker.CONCURRENCY(3)개까지만 처리한다. 더 받으면 뒷사람은 앞사람들을 기다려야 해서
+		// 하객 화면이 만들기 창을 열지 않고 "잠시 후" 안내를 띄운다. 창을 미리 열어 둔 사람이 사진을 보내도 여기서 막는다
+		when(jobs.countActive()).thenReturn((long) com.wedding.guestbook.generation.GenerationWorker.CONCURRENCY);
+
+		assertThatThrownBy(() -> service.create(DEVICE, photo(), AGREED))
+				.isInstanceOf(ApiException.class)
+				.extracting("code").isEqualTo("GENERATION_BUSY");
+		verify(storage, never()).put(anyString(), any(), anyString()); // 사진을 받아 두지도 않는다
+		assertThat(service.busy()).isTrue();
+	}
+
+	@Test
+	void 한_자리라도_비어_있으면_만들_수_있다() {
+		when(jobs.countActive()).thenReturn((long) com.wedding.guestbook.generation.GenerationWorker.CONCURRENCY - 1);
+
+		assertThat(service.busy()).isFalse();
+		assertThat(service.create(DEVICE, photo(), AGREED).getStatus()).isEqualTo(CharacterStatus.PENDING_CANDIDATES);
 	}
 
 	@Test
@@ -111,7 +165,7 @@ class CharacterServiceTest {
 	void 사진이_없으면_사진을_선택하라고_하고_아무것도_만들지_않는다() {
 		MockMultipartFile empty = new MockMultipartFile("photo", "p.jpg", "image/jpeg", new byte[0]);
 		for (MockMultipartFile missing : new MockMultipartFile[] { null, empty }) {
-			assertThatThrownBy(() -> service.create(DEVICE, missing))
+			assertThatThrownBy(() -> service.create(DEVICE, missing, AGREED))
 					.isInstanceOf(ApiException.class)
 					.hasFieldOrPropertyWithValue("code", "PHOTO_REQUIRED")
 					.hasMessage("사진을 선택해 주세요.");
@@ -123,7 +177,7 @@ class CharacterServiceTest {
 	@Test
 	void 사진이_아닌_파일은_형식을_안내한다() {
 		MockMultipartFile text = new MockMultipartFile("photo", "a.txt", "text/plain", new byte[] { 1 });
-		assertThatThrownBy(() -> service.create(DEVICE, text))
+		assertThatThrownBy(() -> service.create(DEVICE, text, AGREED))
 				.isInstanceOf(ApiException.class)
 				.hasFieldOrPropertyWithValue("code", "INVALID_PHOTO");
 	}

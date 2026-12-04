@@ -16,6 +16,7 @@ import org.springframework.web.multipart.MultipartFile;
 import com.wedding.guestbook.common.ApiException;
 import com.wedding.guestbook.generation.GenerationJob;
 import com.wedding.guestbook.generation.GenerationJobRepository;
+import com.wedding.guestbook.generation.GenerationWorker;
 import com.wedding.guestbook.guestbook.Guestbook;
 import com.wedding.guestbook.guestbook.GuestbookRepository;
 import com.wedding.guestbook.storage.StorageService;
@@ -45,18 +46,41 @@ public class CharacterService {
 	private final GenerationJobRepository jobs;
 	private final StorageService storage;
 
+	/**
+	 * AI 작업 자리가 다 찼는지 (대기 + 처리 중 ≥ GenerationWorker.CONCURRENCY).
+	 * 하객 화면이 만들기 창을 열기 전에 묻고, 차 있으면 창 대신 "다른 하객이 먼저 만들고 있어요" 안내를 띄운다.
+	 */
+	public boolean busy() {
+		return jobs.countActive() >= GenerationWorker.CONCURRENCY;
+	}
+
 	public Guestbook guestbook() {
 		return guestbooks.findFirstByOrderByIdAsc()
 				.orElseThrow(() -> ApiException.notFound("NO_GUESTBOOK", "방명록이 아직 준비되지 않았어요."));
 	}
 
+	/**
+	 * 사진 고르기 화면의 동의 체크박스.
+	 *
+	 * @param privacy   [필수] 개인정보 수집·이용 (사진·이름·메시지)
+	 * @param overseas  [필수] 국외 이전 (사진을 Google Gemini, 미국으로 보냄)
+	 * @param portfolio [선택] 만든 캐릭터와 방명록 화면을 제작자 포트폴리오에 사용. 안 해도 캐릭터는 똑같이 만든다
+	 */
+	public record Consent(boolean privacy, boolean overseas, boolean portfolio) {
+	}
+
 	/** 사진으로 만들기 시작: 후보 생성 작업을 대기열에 넣고 바로 돌아온다. 이름과 메시지는 후보를 고를 때 받는다 */
 	@Transactional
-	public GuestCharacter create(String deviceId, MultipartFile photo) {
+	public GuestCharacter create(String deviceId, MultipartFile photo, Consent consent) {
+		// 화면이 체크박스로 먼저 막지만, 화면을 거치지 않은 요청도 있을 수 있어 서버가 한 번 더 확인한다 (사진을 저장하기 전에)
+		if (!consent.privacy() || !consent.overseas()) {
+			throw ApiException.badRequest("CONSENT_REQUIRED", "개인정보 수집·이용과 국외 이전에 동의해 주세요.");
+		}
 		Guestbook guestbook = checkCanCreate(deviceId);
 		String extension = photoExtension(photo);
 
 		GuestCharacter character = GuestCharacter.create(guestbook.getId(), deviceId);
+		character.agree(consent.portfolio());
 		String photoKey = "characters/%s/photo.%s".formatted(character.getId(), extension);
 		storage.put(photoKey, bytes(photo), photo.getContentType());
 		character.attachPhoto(photoKey);
@@ -188,6 +212,10 @@ public class CharacterService {
 		}
 		if (characters.countByGuestbookId(guestbook.getId()) >= guestbook.getMaxCharacters()) {
 			throw ApiException.conflict("GUESTBOOK_FULL", "방명록 인원이 가득 찼어요.");
+		}
+		// 창을 미리 열어 둔 사람이 그 사이 사진을 보내는 경우도 막는다 (사진을 저장하기 전이라 받아 두지도 않는다)
+		if (busy()) {
+			throw ApiException.conflict("GENERATION_BUSY", "다른 하객이 먼저 캐릭터를 만들고 있어요. 잠시 후 다시 시도해 주세요.");
 		}
 		return guestbook;
 	}

@@ -49,11 +49,27 @@ public class CharacterController {
 				cursor == null ? null : cursor.toString());
 	}
 
-	/** 사진 → 후보 생성 대기열에 등록 (기기당 1개). 이름과 메시지는 후보를 고를 때 받는다 */
+	/**
+	 * 사진 → 후보 생성 대기열에 등록 (기기당 1개). 이름과 메시지는 후보를 고를 때 받는다.
+	 * 동의 체크박스 값은 사진과 같은 multipart 로 받는다 (privacyConsent, overseasConsent 는 필수, portfolioConsent 는 선택). 빠지면 false
+	 */
 	@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@ResponseStatus(HttpStatus.CREATED)
-	public MyCharacterResponse create(@DeviceId String deviceId, @RequestPart MultipartFile photo) {
-		return MyCharacterResponse.of(service.create(deviceId, photo), service, storage);
+	public MyCharacterResponse create(@DeviceId String deviceId, @RequestPart MultipartFile photo,
+			@RequestParam(defaultValue = "false") boolean privacyConsent,
+			@RequestParam(defaultValue = "false") boolean overseasConsent,
+			@RequestParam(defaultValue = "false") boolean portfolioConsent) {
+		var consent = new CharacterService.Consent(privacyConsent, overseasConsent, portfolioConsent);
+		return MyCharacterResponse.of(service.create(deviceId, photo, consent), service, storage);
+	}
+
+	/** AI 작업 자리가 다 찼는지. 차 있으면 하객 화면이 만들기 창을 열지 않고 "잠시 후" 안내를 띄운다 */
+	public record CapacityResponse(boolean busy) {
+	}
+
+	@GetMapping("/capacity")
+	public CapacityResponse capacity() {
+		return new CapacityResponse(service.busy());
 	}
 
 	/** 내 캐릭터 진행 상태 (만들기 화면이 주기적으로 조회) */

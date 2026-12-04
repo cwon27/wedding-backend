@@ -36,6 +36,10 @@ public interface GenerationJobRepository extends JpaRepository<GenerationJob, Lo
 
 	Optional<GenerationJob> findFirstByCharacterIdOrderByIdDesc(UUID characterId);
 
+	/** 대기 중이거나 처리 중인 작업 수. GenerationWorker.CONCURRENCY 이상이면 새 하객을 받지 않는다 (CharacterService.busy) */
+	@Query("select count(j) from GenerationJob j where j.status in ('QUEUED', 'RUNNING')")
+	long countActive();
+
 	/** 하객에게 "대기 n번째" 를 보여주기 위한 앞선 작업 수 */
 	@Query("select count(j) from GenerationJob j where j.status = 'QUEUED' and j.id < :jobId")
 	long countQueuedBefore(Long jobId);

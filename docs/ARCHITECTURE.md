@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-04T05:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-04T10:00:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -195,6 +195,7 @@ create table guest_character (
 - `V8__couple_messages.sql`: 신랑·신부 말풍선 멘트 칸 (15장).
 - `V9__gallery_photo_position.sql`: 갤러리 사진 순서 칸 (15장).
 - `V10__wedding_time_1050.sql`: 예식 시각 11:00 → 10:50 (관리자 화면에서 이미 바꿨으면 그대로)
+- `V11__character_consent.sql`: 동의 기록 — `consented_at`(필수 동의 시각, 예전 캐릭터는 null), `portfolio_consent`(선택 동의, 기본 false)
 - `V5__remove_preset_characters.sql`: 기본 캐릭터를 없애서 `preset` 컬럼 삭제. V3 을 고치지 않고 새 파일로 되돌렸다 (위 규칙).
   V1 의 `regen_count` 줄을 지우는 대신 새 파일을 만든 이유가 위 규칙이다.
 - Supabase 의 "automatic RLS" 옵션이 public 스키마에 함수(`rls_auto_enable`)를 만들어 두어 Flyway 가 "비어 있지 않은 DB" 라며 멈췄다.
@@ -300,6 +301,7 @@ IP 차단(식장 와이파이를 같이 씀)이나 브라우저 지문(같은 �
 |---|---|
 | `GET /api/characters?since=...` | 정원에 보여줄 캐릭터 목록 (바뀐 것만) |
 | `POST /api/characters` (multipart) | 사진만 업로드 → 후보 생성 작업 등록 (이름·메시지는 고를 때) |
+| `GET /api/characters/capacity` | AI 작업 자리가 다 찼는지 `{ busy }` — 하객 화면이 만들기 창을 열기 전에 확인 |
 | `GET /api/characters/me` | 내 캐릭터 진행 상태 (대기 순번, 지금까지 만들어진 후보 포함) |
 | `POST /api/characters/me/choose` | 후보 선택 + 이름·메시지 (`candidateId`, `name`, `dialogue`) → 걷기 시트 생성 작업 등록 |
 | `POST /api/characters/me/retry` (multipart, photo 선택) | 실패한 뒤 다시 만들기 (기기당 5번) |
@@ -325,6 +327,9 @@ List<GuestCharacter> changed = since == null
 - 이름·메시지 검사는 `choose()` 맨 앞에서 한다 (앞뒤 공백을 뺀 글자 수). 비었으면 400 `NAME_REQUIRED` / `DIALOGUE_REQUIRED`("이름을 입력해 주세요."),
   이름 10자·메시지 50자(`MAX_NAME_LENGTH` / `MAX_DIALOGUE_LENGTH`, 하객 화면 `@wedding/api` 와 같은 값)를 넘으면 400 `INVALID_TEXT`("이름은 10자까지 쓸 수 있어요."). 모두 조건부 UPDATE 전이라 아무것도 바뀌지 않는다.
   컬럼은 V1 의 varchar(20) / varchar(100) 그대로 — 상한을 줄이는 것은 서비스 검사만으로 충분하다.
+- **동의**: 사진 고르기 화면의 체크박스 값을 사진과 같은 multipart 로 받는다 (`privacyConsent`, `overseasConsent` 필수, `portfolioConsent` 선택).
+  필수 둘 중 하나라도 없으면 400 `CONSENT_REQUIRED` — 화면이 먼저 막지만 화면을 거치지 않은 요청도 있을 수 있어 서버가 한 번 더 확인한다 (사진을 저장하기 전).
+  동의한 시각(`consented_at`)과 포트폴리오 동의(`portfolio_consent`)를 캐릭터에 저장한다. 포트폴리오에는 동의한 캐릭터만 쓴다.
 - 사진이 없거나 빈 파일이면 `create()` 가 400 `PHOTO_REQUIRED`("사진을 선택해 주세요."), 사진이 아닌 형식이면 `INVALID_PHOTO`. 저장·대기열 등록 전에 막는다.
 - 조건부 UPDATE 가 `imageKey`, `name`, `dialogue`, `status` 를 한 문장으로 바꾼다. 연타해도 한 번만 성공한다.
 - 정원(`GET /api/characters`)은 모든 상태를 내려주고, 프론트가 **이름이 있는(= 고른) 캐릭터만** 보여 준다.
@@ -442,6 +447,14 @@ public void poll() {
 }
 ```
 
+**동시에 3개까지 (`CONCURRENCY`)**: 워커는 빈자리(세마포어)만큼 작업을 꺼내 가상 스레드에서 처리하고 바로 돌아온다. 끝나면(성공·실패 모두) 자리를 돌려준다.
+하나씩만 하면 식장에서 여러 명이 동시에 만들 때 뒷사람이 앞사람들을 다 기다리고(한 작업 약 30초), 무제한이면 2K 그림 처리 메모리(작업당 100~200MB)로 서버가 버티지 못한다.
+Gemini 요청 한도(429)에 걸려도 기존 재시도(3번)가 받는다. 자리 수는 서버 한 대 기준이다 (여러 대로 늘리면 서버마다 3개).
+
+**자리가 다 차면 새 하객을 받지 않는다**: 대기 + 처리 중 작업이 `CONCURRENCY` 이상이면 `CharacterService.busy()`.
+하객 화면은 만들기 창을 열기 전에 `GET /api/characters/capacity` 로 묻고, 차 있으면 창 대신 "다른 하객이 먼저 캐릭터를 만들고 있어요" 안내를 띄운다.
+창을 미리 열어 둔 사람이 그 사이 사진을 보내도 `create()` 가 409 `GENERATION_BUSY` 로 막는다 (사진을 저장하기 전). 이미 만들고 있는 하객의 걷기 시트·다시 시도는 막지 않는다.
+
 **트랜잭션을 셋으로 나눈 이유**: 트랜잭션 안에서 30초짜리 AI 호출을 하면 그동안 DB 연결과 잠금을 계속 붙잡는다.
 Supabase 무료 플랜은 연결 수가 적어(설정상 최대 5개) 금방 막힌다. DB 작업만 짧게 끊고 오래 걸리는 일은 밖에서 한다.
 
@@ -529,10 +542,17 @@ DB 칸을 늘리지 않으려고 후보 키에서 이름 규칙(`.png` → `-sou
 | 업로드 | `characters/{id}/photo.jpg` 에 저장 (`photo_key`) |
 | 후보가 준비됨 (CHOOSING) | **삭제.** 걷기 시트는 고른 후보(의 AI 원본)로 만들어서 사진이 필요 없다 |
 | 사진 거절로 실패 | **삭제.** 같은 사진은 다시 쓸 일이 없다 |
-| 일시적 오류로 실패 | 남김. 같은 사진으로 다시 시도할 수 있게 |
+| 일시적 오류로 실패 | 남김. 같은 사진으로 다시 시도할 수 있게 — 단 **1시간**(`FailedPhotoCleanup.KEEP`)이 지나면 10분마다 도는 정리 작업이 지운다. 그 뒤 다시 시도하면 `PHOTO_REQUIRED` 로 사진을 다시 고른다 |
 | 새 사진으로 다시 만들기 | 이전 사진 삭제, 새 사진 저장 |
 
 파일 삭제는 DB 트랜잭션이 끝난 뒤에 한다. 트랜잭션이 롤백됐는데 파일만 지워지면 되돌릴 수 없기 때문이다.
+
+**사진이 로그·오류 기록에 남지 않게**: Gemini 에는 사진을 Base64 로 보내는데, 실패했을 때 오류 객체를 통째로 로그에 찍으면
+(RestClient 의 오류 메시지에는 응답 본문 앞부분이 붙는다) 그 안에 섞여 온 사진 데이터가 로그와 `generation_job.error` 에 남을 수 있다.
+- 워커는 오류 객체 대신 `ErrorSummary.of(e)` 만 남긴다: 오류 종류, HTTP 상태, 메시지(원인까지)에서 100자 넘게 이어진 Base64 덩어리를 `[Base64 생략]` 으로 지우고 300자로 자른다.
+- `application.yml` 의 `logging.level` 로 HTTP 클라이언트·메시지 변환기(`org.springframework.web`, `org.springframework.http` 등)를 INFO 로 고정한다.
+  DEBUG 에서는 요청 본문을 찍을 수 있어서, 누가 전체 로그 수준을 DEBUG 로 올려도 이 둘은 올라가지 않게 (더 구체적인 설정이 이긴다).
+- 우리 코드는 요청 본문을 직접 로그에 쓰지 않는다. 업로드 요청도 스프링 기본값(`spring.mvc.log-request-details: false`)이라 본문이 찍히지 않는다.
 
 ### 생성기: 인터페이스로 갈아끼우기
 
@@ -692,12 +712,15 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `GeminiSpriteSheetGeneratorTest` | 캐릭터 다음에 포즈 템플릿, 3:2 2K 요청, JPEG/PNG 형식 알아내기, 이미지 없음 = 재시도할 수 있는 오류, 프롬프트(상체 크기·도트·방향), 템플릿 없으면 시작 거부 |
 | `CharacterGenerationProcessorTest` | 빠진 칸만 다시 만들기, AI 원본 같이 저장, 머리 비율이 틀린 칸만 한 번 더(최대 2장), 걷기는 고른 후보의 AI 원본으로(없으면 후보 PNG), 성공한 장 보관, 일부 거절이면 있는 후보로 고르기, 모두 거절이면 거절 예외, 포기 시 처리, 원본 사진 삭제 시점 |
 | `GuestCharacterTest` | 다시 만들기 횟수(5), 실패 이유, 사진 떼어 내기 |
-| `CharacterServiceTest` | 사진만으로 만들기 시작, 사진 없으면 `PHOTO_REQUIRED`, 고를 때 이름·메시지 저장, 빈 이름·메시지 거절, 이름 10자·메시지 50자 경계(공백 제외), 만드는 중에도 저장된 후보부터 내려주기, 관리자 숨기기·되돌리기, 없는 캐릭터 404 |
+| `CharacterServiceTest` | 사진만으로 만들기 시작, 필수 동의 없으면 `CONSENT_REQUIRED`(사진 저장 전), 동의 시각·포트폴리오 동의 저장, 포트폴리오는 선택, AI 작업 자리가 다 차면 `GENERATION_BUSY`, 사진 없으면 `PHOTO_REQUIRED`, 고를 때 이름·메시지 저장, 빈 이름·메시지 거절, 이름 10자·메시지 50자 경계(공백 제외), 만드는 중에도 저장된 후보부터 내려주기, 관리자 숨기기·되돌리기, 없는 캐릭터 404 |
 | `ImagePostProcessorTest` | 배경 제거, 자르기, 바닥 정렬, 외곽선 안쪽 색 보존, 갇힌 틈 둘레의 보라 빼기, 피부만 0.18 밝히기(머리·옷 그대로), 작은 이미지 확대 금지 |
 | `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 사진 다음에 몸통 템플릿·그림체 참고를 순서대로 보내는지, 프롬프트(얼굴 없는 몸통, 얼굴은 사진에서만, 꼬마 비율 45%, 사진 속 표정, 글자 금지), 참고 그림 없으면 시작 거부, 응답 해석, 이미지 없음 = 사진 거절, HTTP 오류는 재시도 대상, 키 누락 |
 | `DeviceIdFilterTest` | 쿠키 우선, 쿠키만 지웠으면 사본으로 같은 ID 되살리기, 형식이 틀린 사본 무시, 응답에 ID 싣기 |
 | `CharacterResponseTest` | 숨긴 캐릭터는 이름·메시지·그림을 빼고 내려주기 |
 | `GuestbookServiceTest` | 웨딩 사진 20장 상한, 사진 순서 저장·오래된 목록 거절·새 사진은 맨 뒤, 신랑·신부 멘트 공백 정리·빈 값은 null·100자까지 저장·초과 거절 |
+| `ErrorSummaryTest` | 오류 응답(HTTP 400 본문)·원인 예외에 섞인 사진 Base64 를 지우는지, 300자로 자르는지, 오류 종류·메시지는 남기는지 |
+| `GenerationWorkerTest` | 대기 작업이 많아도 동시에 3개까지만, 하나 끝나면 그 자리에 다음 작업, 대기 작업이 없으면 자리를 돌려줌 |
+| `FailedPhotoCleanupTest` | 실패한 지 1시간 지난 캐릭터의 사진을 DB 와 저장소에서 지움 |
 | `GenerationJobTest` | 실패와 멈춤 복구가 같은 재시도 규칙(최대 3회)을 따르는지, 사진 거절은 바로 FAILED |
 
 `CharacterGenerationProcessorTest` 는 DB 대신 Mockito 가짜 저장소와 메모리 파일 저장소를 쓴다.

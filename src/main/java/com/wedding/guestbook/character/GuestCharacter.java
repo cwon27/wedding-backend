@@ -62,6 +62,12 @@ public class GuestCharacter {
 
 	private boolean hidden;
 
+	/** 필수 동의(개인정보 수집·이용, 국외 이전)를 한 시각. 이 기능 전에 만든 캐릭터는 null */
+	private OffsetDateTime consentedAt;
+
+	/** 선택 동의: 만든 캐릭터와 방명록 화면(이름·메시지 포함)을 제작자 포트폴리오에 써도 되는지 */
+	private boolean portfolioConsent;
+
 	@Column(updatable = false)
 	private OffsetDateTime createdAt;
 
@@ -76,6 +82,12 @@ public class GuestCharacter {
 		c.deviceId = deviceId;
 		c.status = CharacterStatus.PENDING_CANDIDATES;
 		return c;
+	}
+
+	/** 사진 고르기 화면의 동의를 기록한다. 필수 동의는 CharacterService 가 확인한 뒤에만 부른다 */
+	void agree(boolean portfolio) {
+		consentedAt = OffsetDateTime.now();
+		portfolioConsent = portfolio;
 	}
 
 	void attachPhoto(String key) {
