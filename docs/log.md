@@ -8,6 +8,9 @@ type: Log
 
 ## 2026-12-04
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) — 다시 만들기를 다 썼을 때(`NO_RETRIES_LEFT`) 문구를 하객 화면과 같게. 근거: 사용자 요청.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 7·10장 — 내 캐릭터 응답에 `hasPhoto`(실패 후 사진이 지워졌는지). 근거: 사용자 요청.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 1·12장 — 현재 상태를 최신으로(운영 배포됨, 캐릭터 만들기 개발 중, 예식 뒤 계획), 안 쓰는 `docker-compose.yml`·예전 걷기 시트 예시 그림 삭제, 내 캐릭터 응답에 `deleted`. 근거: 사용자 요청(문서 최신화·정리).
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 15장 — 2027-05-01 에 관리자가 삭제한 캐릭터도 포트폴리오 비동의와 같이 소프트 삭제(`findPurgeTargets`). 근거: 사용자 요청.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·15장 — 보관 기간 삭제를 소프트 삭제로: 후보 행도 DELETE 하지 않고 그림 경로만 null (V13 로 null 허용). 근거: 사용자 요청.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·15장 — 관리자 삭제는 `deleted` 표시만(내용·파일 유지, 복구 가능), 2027-05-01 에는 포트폴리오 비동의 캐릭터만 내용·파일 삭제. 근거: 사용자 정정.

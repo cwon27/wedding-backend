@@ -17,7 +17,9 @@ public record MyCharacterResponse(
 		String imageUrl,
 		CharacterResponse.Sprite sprite,
 		String failureReason, // 실패했을 때만: photo_rejected | service_error
-		int retriesLeft) {    // 실패 후 다시 만들 수 있는 남은 횟수
+		int retriesLeft,      // 실패 후 다시 만들 수 있는 남은 횟수
+		boolean deleted,      // 관리자가 삭제함: 만들기 창이 "정원에서 내려졌어요" 안내를 띄운다
+		boolean hasPhoto) {   // 다시 쓸 원본 사진이 남아 있는지. 실패 후 1시간이 지나면 지워져서 다시 시도하려면 사진을 새로 골라야 한다
 
 	public record Candidate(long id, String url) {
 	}
@@ -36,6 +38,8 @@ public record MyCharacterResponse(
 				base.imageUrl(),
 				base.sprite(),
 				c.getFailureReason() == null ? null : c.getFailureReason().name().toLowerCase(Locale.ROOT),
-				c.retriesLeft());
+				c.retriesLeft(),
+				c.isDeleted(),
+				c.getPhotoKey() != null);
 	}
 }

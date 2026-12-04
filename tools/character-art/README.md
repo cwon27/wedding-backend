@@ -13,7 +13,6 @@ AI Studio (Gemini)            convert.py                         결과
 
 - **하객과 같은 프롬프트를 쓴다.** 그래야 정원에서 하객들과 그림체가 맞는다.
 - 개인 사진과 중간 결과는 `work/` 폴더에 둔다. git 에 올라가지 않는다 (`.gitignore`). 신랑·신부 원본과 중간 결과는 `work/couple/` 에 모아 뒀다.
-- `examples/` 에 4x3 걷기 시트 형식 예시가 있다 (지금은 없앤 임시 기본 캐릭터 그림을 8배로 키운 것).
 
 ## 1. 정면 그림 (AI Studio)
 
@@ -116,27 +115,11 @@ ImageOps.mirror(bg.convert('RGB').resize((384, 384), Image.NEAREST)).save('work/
 **버린 방법 — 특징 없는 회색 옷 템플릿**: 처음엔 예시 사이트 캐릭터를 자세 참고로 넣어 AI Studio 에서 "평범한 회색 옷 마네킹" 을 뽑아 템플릿으로 썼다.
 생김새가 섞이지 않는 대신 결과가 템플릿처럼 밋밋하고 얼굴도 덜 닮아서 신랑·신부로 바꿨다. 예시 사이트 그림은 레포에 넣지 않았다.
 
-## 2. 걷기 시트 4x3 (실험용)
+## 2. 걷기 시트
 
-형식: 4열(걷기 프레임) x 3행. 1행 앞모습(화면 쪽으로 걸음), 2행 옆모습(**오른쪽**을 보고 걸음), 3행 뒷모습.
-왼쪽으로 걸을 때는 하객 화면이 옆모습을 좌우 반전해서 쓴다. `examples/*-sprite.preview.png` 참고.
-
-두 가지 방법이 있다. 둘 다 해 보고 나은 쪽을 쓴다 (하객용 걷기 생성기를 무엇으로 할지 정하는 실험이기도 하다).
-
-**A. Gemini (AI Studio, 1장 약 $0.03)**: 1단계에서 고른 정면 그림을 올리고 아래 프롬프트.
-한 장 안에 12칸을 그리게 해서 프레임끼리 비슷하게 나오지만, 칸이 어긋나거나 캐릭터가 조금씩 달라질 수 있다.
-
-```
-Using this exact character, draw a walking sprite sheet as ONE image.
-- A grid of 4 columns and 3 rows, all cells the same size, the character the same size in every cell.
-- Row 1: walking toward the viewer (front view). Row 2: walking to the RIGHT (side view). Row 3: walking away (back view).
-- The 4 columns are the walk cycle: standing, left foot forward, standing, right foot forward.
-- Feet on the same baseline in every cell. Keep the same outfit, colors and pixel art style.
-- Background: plain solid magenta (#FF00FF) everywhere. No grid lines, no borders, no text, no shadow.
-```
-
-**B. PixelLab (유료)**: 정면 픽셀 캐릭터를 방향별로 돌리고 걷기 애니메이션을 만드는 전용 도구다.
-결과가 방향별 따로 나오면 4x3 한 장으로 이어 붙여야 한다 (필요하면 스크립트를 만든다).
+하객 걷기 시트는 이제 서버가 만든다 (`GeminiSpriteSheetGenerator` → `WalkSheetAssembler`, 백엔드 ARCHITECTURE 8장).
+예전에 여기 적었던 "앞/옆/뒤 방향 4x3 시트를 AI Studio 에서 만들기" 는 칸마다 다른 사람처럼 나와서 버렸다 (예시 그림도 지웠다).
+신랑·신부 대기 시트(`work/couple/*-sprite.png`)를 만들 때 쓴 `convert.py sheet` 는 아래 3 에 그대로 남겨 둔다.
 
 ## 3. 형식 바꾸기 (convert.py)
 

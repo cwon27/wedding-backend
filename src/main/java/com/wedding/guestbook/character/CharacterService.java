@@ -108,8 +108,8 @@ public class CharacterService {
 			throw ApiException.conflict("NOT_FAILED", "지금은 다시 만들 수 없어요.");
 		}
 		if (character.retriesLeft() == 0) {
-			throw ApiException.conflict("NO_RETRIES_LEFT", "다시 만들기는 %d번까지 할 수 있어요."
-					.formatted(GuestCharacter.MAX_RETRIES));
+			// 하객 화면의 실패 화면 문구와 같게 (다 쓰면 화면이 버튼 대신 이 문구를 보여 준다)
+			throw ApiException.conflict("NO_RETRIES_LEFT", "다시 만들기를 모두 사용했어요. 캐릭터 생성은 신랑·신부에게 문의해주세요.");
 		}
 
 		boolean spriteStage = character.getImageKey() != null; // 후보를 이미 골랐다

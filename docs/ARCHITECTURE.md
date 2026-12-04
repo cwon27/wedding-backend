@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-04T14:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-04T17:00:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -96,7 +96,7 @@ wedding-backend/
 ├─ docs/               이 문서
 ├─ .env                DB 비밀번호, API 키 (git 에 올라가지 않음)
 ├─ .env.example        .env 양식 (git 에 올라감)
-├─ Dockerfile, docker-compose.yml   배포용 (아직 사용 전)
+├─ Dockerfile        배포용 (Railway 가 이걸로 빌드)
 └─ build.gradle        라이브러리 목록
 ```
 
@@ -407,6 +407,8 @@ jobs.save(queue(id, spriteStage ? SPRITE : CANDIDATES));
 - DB 구조가 바뀌어도 API 응답 모양을 유지할 수 있다.
 - 상태를 `"choosing"` 처럼 소문자로, 저장소 키를 브라우저가 쓸 주소(`/files/...`)로 바꾼다.
 - 실패하면 `failureReason`(`photo_rejected` | `service_error`)과 `retriesLeft`(남은 다시 만들기 횟수)를 같이 준다.
+- 내 캐릭터 응답(`MyCharacterResponse`)은 `deleted`(관리자가 삭제함)와 `hasPhoto`(다시 쓸 원본 사진이 남았는지)도 준다.
+  실패 후 1시간이 지나 사진이 지워졌으면(`FailedPhotoCleanup`) 하객 화면이 처음부터 "사진을 다시 골라 주세요" 를 보여 준다 — 예전에는 "다시 시도하기" 를 눌러야 그제야 `PHOTO_REQUIRED` 가 떴다.
 
 ---
 
@@ -718,6 +720,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `ImagePostProcessorTest` | 배경 제거, 자르기, 바닥 정렬, 외곽선 안쪽 색 보존, 갇힌 틈 둘레의 보라 빼기, 피부만 0.18 밝히기(머리·옷 그대로), 작은 이미지 확대 금지 |
 | `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 사진 다음에 몸통 템플릿·그림체 참고를 순서대로 보내는지, 프롬프트(얼굴 없는 몸통, 얼굴은 사진에서만, 꼬마 비율 45%, 사진 속 표정, 글자 금지), 참고 그림 없으면 시작 거부, 응답 해석, 이미지 없음 = 사진 거절, HTTP 오류는 재시도 대상, 키 누락 |
 | `DeviceIdFilterTest` | 쿠키 우선, 쿠키만 지웠으면 사본으로 같은 ID 되살리기, 형식이 틀린 사본 무시, 응답에 ID 싣기 |
+| `MyCharacterResponseTest` | 사진이 남았으면 `hasPhoto`, 지워졌으면 아님 |
 | `CharacterResponseTest` | 삭제한 캐릭터는 이름·메시지·그림을 빼고 흔적만 내려주기 |
 | `RetentionCleanupTest` | 보관 기간 전에는 그대로, 지나면 지울 캐릭터의 파일 삭제 |
 | `PurgeTargetsQueryTest` | 지울 대상 조회문에 "포트폴리오 비동의 또는 관리자 삭제" 두 조건이 다 있는지 (실제 DB 테스트가 없어 문장만 확인) |
@@ -762,25 +765,25 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 
 ## 12. 현재 상태와 알려진 약점
 
-**동작하는 것**: fake 생성기로 캐릭터 만들기 전체 흐름, 기기당 제한, 정원 표시.
-실패 이유별 화면, 실패 후 다시 만들기(같은 사진 / 새 사진 / 걷기 시트만), 횟수 제한도
-실제 DB 와 브라우저로 확인했다 (실패 자체는 DB 값을 바꿔 흉내 냈다. 실제 AI 거절은 크레딧 충전 후 확인).
+**동작하는 것**: 실제 Gemini 로 캐릭터 만들기 전체 흐름(사진 + 동의 → 캐릭터 1장 → 이름·메시지 → 입장 대기 → 걷기 시트), 기기당 제한, 정원 표시,
+동시 처리 3개와 붐빌 때 거절, 실패 이유별 화면과 다시 만들기, 관리자 삭제. 로컬에서 실제 호출로 여러 번 확인했다 (2026-12-04).
 
 | 항목 | 상태 |
 |---|---|
-| Gemini 실제 호출 | 코드·테스트 완료. 크레딧 충전 후 실제 확인 필요 |
-| 걷기 애니메이션 (Gemini 6포즈) | 코드·테스트 완료, 로컬에서 실제 호출로 하객 1명 전체 흐름 확인 (2026-12-04). 운영 반영 전 |
-| 신랑·신부 캐릭터 | 정지 그림 + 대기 애니메이션 시트 완성 (`tools/character-art`). 하객 화면 단상 위에 표시 (프론트 `scene/couple.ts`) |
+| 운영 배포 (Railway 싱가포르 + 운영 Supabase, 볼륨 `/app/storage`) | 완료. 캐릭터 만들기는 운영에서 잠겨 있다 (프론트 `VITE_CHARACTER_CREATION`) |
+| 캐릭터 만들기 (Gemini 후보 1장 + 걷기 6포즈) | develop 에서 개발·테스트 중. 운영 반영 때 Railway 에 `CANDIDATE_GENERATOR=gemini`, `SPRITE_GENERATOR=gemini` 필요 |
+| 신랑·신부 캐릭터 | 정지 그림 + 대기 애니메이션 시트 (`tools/character-art`). 새로 뽑아 봤지만 지금 그림을 유지하기로 했다 |
 | 관리자 API | 예식 정보, 갤러리, 현황, 캐릭터 삭제 (15장) |
-| 배포 (Railway), 저장소 (Cloudflare R2) | 미착수 / 지금은 로컬 폴더 |
+| 저장소 | Railway 볼륨의 로컬 폴더 (R2 로 옮기지 않음) |
+| 예식 뒤 | 2027-05-01 정리(`RetentionCleanup`) 후 남은 방명록을 JSON 으로 내보내 프론트에 정적으로 띄우고 백엔드는 내릴 계획 |
 
 **알려진 약점**
 
 - 사진은 `storage.put` 후 DB 저장이 실패하면 파일만 남는다 (정리 작업 없음).
-- 일시적 오류로 실패한 뒤 하객이 다시 시도하지 않으면 원본 사진이 남는다.
+- (해결됨) 일시적 오류로 실패한 뒤 남는 원본 사진 → 1시간 뒤 `FailedPhotoCleanup` 이 지운다.
 - 다시 만들기 5번을 다 쓴 기기는 더 만들 수 없다 (기본 캐릭터 같은 탈출구가 없다). 장애로 모두가 실패하는 상황을 막으려면
   예식 전에 크레딧을 넉넉히 충전하고 예산 알림을 걸어 둔다.
-  예식 후 남은 사진을 지우는 정리 작업(관리자 기능 또는 스케줄러)이 필요하다.
+  (해결됨) 예식 후 정리는 `RetentionCleanup` 이 2027-05-01 에 한다.
 - (해결됨) 워커가 AI 호출 중에 서버가 꺼지면 작업이 `RUNNING` 으로 남던 문제 → `StaleJobRecovery` (8장)
 
 ---

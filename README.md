@@ -37,7 +37,7 @@ IntelliJ 에서는 Project SDK 를 21 로 지정하고 `WeddingBackendApplicatio
 
 | 단계 | 설정 | 값 |
 |---|---|---|
-| 1. 사진 → 정면 캐릭터 후보 4장 | `CANDIDATE_GENERATOR` | `fake` (더미 도트, 비용 0) / `gemini` (`GEMINI_API_KEY` 필요) |
-| 2. 고른 캐릭터 → 걷기 스프라이트시트 | `SPRITE_GENERATOR` | `fake` / `pixellab` (예정) |
+| 1. 사진 → 캐릭터 1장 | `CANDIDATE_GENERATOR` | `fake` (더미 도트, 비용 0) / `gemini` (`GEMINI_API_KEY` 필요) |
+| 2. 캐릭터 → 걷기 포즈 6개 한 장 | `SPRITE_GENERATOR` | `fake` / `gemini` |
 
-어떤 생성기를 쓰든 결과는 `ImagePostProcessor` 가 배경 제거, 64px 맞춤으로 같은 형식으로 만든다.
+어떤 생성기를 쓰든 결과는 `ImagePostProcessor` 가 같은 형식으로 만든다 (후보: 배경 제거 → 192px, 걷기: 6포즈 → 크기·방향 맞춘 12칸 시트).
