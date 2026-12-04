@@ -261,21 +261,6 @@ class ImagePostProcessorTest {
 	}
 
 	@Test
-	void 작은_스프라이트시트는_도트가_흐려지지_않게_키운다() throws IOException {
-		BufferedImage sheet = new BufferedImage(256, 192, BufferedImage.TYPE_INT_ARGB);
-		sheet.setRGB(0, 0, 0xFF112233);
-		sheet.setRGB(1, 0, 0xFFAABBCC);
-
-		BufferedImage result = read(processor.spriteSheet(png(sheet)));
-
-		assertThat(result.getWidth()).isEqualTo(SIZE * ImagePostProcessor.SPRITE_COLUMNS);
-		assertThat(result.getHeight()).isEqualTo(SIZE * ImagePostProcessor.SPRITE_ROWS);
-		int scale = SIZE / 64;
-		assertThat(result.getRGB(scale - 1, 0)).as("첫 도트 색이 섞이지 않음").isEqualTo(0xFF112233);
-		assertThat(result.getRGB(scale, 0)).as("둘째 도트 색이 섞이지 않음").isEqualTo(0xFFAABBCC);
-	}
-
-	@Test
 	void 캐릭터가_없으면_실패한다() {
 		BufferedImage empty = new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB);
 		Graphics2D g = empty.createGraphics();

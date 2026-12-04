@@ -8,6 +8,13 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -21,6 +28,9 @@ import java.util.concurrent.Executors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import javax.imageio.ImageIO;
+
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -29,6 +39,7 @@ import com.wedding.guestbook.generation.CandidateGenerator;
 import com.wedding.guestbook.generation.FakeImageGenerator;
 import com.wedding.guestbook.generation.ImagePostProcessor;
 import com.wedding.guestbook.generation.PhotoRejectedException;
+import com.wedding.guestbook.generation.SpriteSheetGenerator;
 import com.wedding.guestbook.storage.StorageService;
 
 /**
@@ -46,6 +57,7 @@ class CharacterGenerationProcessorTest {
 	private final CharacterCandidateRepository candidates = mock(CharacterCandidateRepository.class);
 	private final MemoryStorage storage = new MemoryStorage();
 	private final ScriptedGenerator generator = new ScriptedGenerator();
+	private final RecordingSpriteGenerator spriteGenerator = new RecordingSpriteGenerator();
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
 	/** DB 에 저장된 후보 (mock 저장소가 save 를 받으면 여기에 쌓인다) */
@@ -68,7 +80,7 @@ class CharacterGenerationProcessorTest {
 			return inv.getArgument(0);
 		});
 
-		processor = new CharacterGenerationProcessor(characters, candidates, generator, new FakeImageGenerator(),
+		processor = new CharacterGenerationProcessor(characters, candidates, generator, spriteGenerator,
 				new ImagePostProcessor(), storage, new DirectTransactionTemplate(), executor);
 	}
 
@@ -78,51 +90,46 @@ class CharacterGenerationProcessorTest {
 	}
 
 	@Test
-	void 네_장_모두_성공하면_고르기_단계로_가고_원본_사진을_지운다() {
+	void 하객마다_캐릭터는_한_장만_만든다() {
+		// 예전엔 후보 4장 중에 골랐는데, 고르는 단계를 없애고 1장으로 줄였다
+		assertThat(CandidateGenerator.CANDIDATE_COUNT).isEqualTo(1);
+	}
+
+	@Test
+	void 캐릭터가_만들어지면_고르기_단계로_가고_원본_사진을_지운다() {
 		processor.generateCandidates(character.getId());
 
-		assertThat(slots()).containsExactlyInAnyOrder(0, 1, 2, 3);
+		assertThat(slots()).containsExactly(0);
 		assertThat(character.getStatus()).isEqualTo(CharacterStatus.CHOOSING);
 		assertThat(character.getPhotoKey()).isNull();
 		assertThat(storage.files).doesNotContainKey(PHOTO_KEY);
 	}
 
 	@Test
-	void 재시도_때는_이미_저장된_칸은_다시_만들지_않는다() {
+	void 재시도_때_이미_저장돼_있으면_다시_만들지_않는다() {
+		// 저장 직후 서버가 꺼지는 등으로 작업만 다시 돈 경우: 돈 들인 결과를 두 번 만들지 않는다
 		savedCandidates.add(new CharacterCandidate(character.getId(), 0, 0, "c0"));
-		savedCandidates.add(new CharacterCandidate(character.getId(), 0, 2, "c2"));
 
 		processor.generateCandidates(character.getId());
 
-		assertThat(generator.calledSlots).containsExactlyInAnyOrder(1, 3);
-		assertThat(slots()).containsExactlyInAnyOrder(0, 1, 2, 3);
+		assertThat(generator.calledSlots).isEmpty();
 		assertThat(character.getStatus()).isEqualTo(CharacterStatus.CHOOSING);
 	}
 
 	@Test
-	void 일시적_오류로_일부가_실패하면_성공한_장은_저장하고_재시도하게_예외를_던진다() {
-		generator.failWith.put(2, new IllegalStateException("timeout"));
+	void 일시적_오류면_재시도하게_예외를_던지고_사진을_남긴다() {
+		generator.failWith.put(0, new IllegalStateException("timeout"));
 
 		assertThatThrownBy(() -> processor.generateCandidates(character.getId()))
 				.isNotInstanceOf(PhotoRejectedException.class);
 
-		assertThat(slots()).containsExactlyInAnyOrder(0, 1, 3);
+		assertThat(slots()).isEmpty();
 		assertThat(character.getStatus()).isEqualTo(CharacterStatus.PENDING_CANDIDATES);
 		assertThat(character.getPhotoKey()).isEqualTo(PHOTO_KEY); // 재시도에 필요해서 남긴다
 	}
 
 	@Test
-	void 일부만_사진_거절이면_재시도하지_않고_성공한_장으로_고르게_한다() {
-		generator.failWith.put(1, new PhotoRejectedException("거절"));
-
-		processor.generateCandidates(character.getId());
-
-		assertThat(slots()).containsExactlyInAnyOrder(0, 2, 3);
-		assertThat(character.getStatus()).isEqualTo(CharacterStatus.CHOOSING);
-	}
-
-	@Test
-	void 모두_사진_거절이면_사진_거절_예외() {
+	void 사진_거절이면_사진_거절_예외() {
 		for (int slot = 0; slot < CandidateGenerator.CANDIDATE_COUNT; slot++) {
 			generator.failWith.put(slot, new PhotoRejectedException("거절"));
 		}
@@ -134,7 +141,7 @@ class CharacterGenerationProcessorTest {
 
 	@Test
 	void 포기할_때_후보가_한_장이라도_있으면_실패가_아니라_고르기_단계로() {
-		savedCandidates.add(new CharacterCandidate(character.getId(), 0, 3, "c3"));
+		savedCandidates.add(new CharacterCandidate(character.getId(), 0, 0, "c0"));
 
 		processor.giveUp(character.getId(), FailureReason.SERVICE_ERROR);
 
@@ -162,24 +169,151 @@ class CharacterGenerationProcessorTest {
 		assertThat(storage.files).doesNotContainKey(PHOTO_KEY);
 	}
 
+	@Test
+	void 후보마다_AI_원본도_같이_저장한다_걷기_시트를_또렷한_원본으로_만들려고() {
+		processor.generateCandidates(character.getId());
+
+		for (int slot = 0; slot < CandidateGenerator.CANDIDATE_COUNT; slot++) {
+			assertThat(storage.files).containsKey("characters/%s/candidates/0-%d-source".formatted(character.getId(), slot));
+		}
+	}
+
+	@Test
+	void 머리가_작고_몸이_긴_캐릭터는_한_번_다시_만든다() throws IOException {
+		generator.oddTimes.put(0, 1);
+		generator.odd = ScriptedGenerator::tallPerson; // 첫 번째만 길쭉하게
+
+		processor.generateCandidates(character.getId());
+
+		assertThat(generator.calls.get(0)).isEqualTo(2);
+		assertThat(ImagePostProcessor.headRatioOk(new ImagePostProcessor().headRatio(saved()))).isTrue();
+	}
+
+	@Test
+	void 머리가_너무_큰_캐릭터도_한_번_다시_만든다() throws IOException {
+		generator.oddTimes.put(0, 1);
+		generator.odd = ScriptedGenerator::bigHeadPerson;
+
+		processor.generateCandidates(character.getId());
+
+		assertThat(generator.calls.get(0)).isEqualTo(2);
+		assertThat(ImagePostProcessor.headRatioOk(new ImagePostProcessor().headRatio(saved()))).isTrue();
+	}
+
+	@Test
+	void 다시_만들어도_비율이_틀리면_더_만들지_않고_목표에_가까운_쪽을_저장한다() throws IOException {
+		generator.oddTimes.put(0, 99);
+		generator.odd = ScriptedGenerator::tallPerson;
+
+		processor.generateCandidates(character.getId());
+
+		assertThat(generator.calls.get(0)).isEqualTo(2); // 비용 상한: 최대 2장
+		assertThat(slots()).containsExactly(0);
+	}
+
+	private byte[] saved() {
+		return storage.files.get("characters/%s/candidates/0-0.png".formatted(character.getId()));
+	}
+
+	@Test
+	void 걷기_시트는_고른_후보의_AI_원본으로_만들고_12칸_시트로_저장한다() throws IOException {
+		byte[] source = new FakeImageGenerator().generateCandidate(new byte[0], "image/jpeg", 2);
+		chose(2, source);
+
+		processor.generateSpriteSheet(character.getId());
+
+		assertThat(spriteGenerator.input).isEqualTo(source);
+		BufferedImage sheet = ImageIO.read(new ByteArrayInputStream(storage.files.get(character.getSpriteKey())));
+		assertThat(sheet.getWidth()).isEqualTo(ImagePostProcessor.CHARACTER_SIZE * 4);
+		assertThat(sheet.getHeight()).isEqualTo(ImagePostProcessor.CHARACTER_SIZE * 3);
+		assertThat(character.getStatus()).isEqualTo(CharacterStatus.COMPLETE);
+	}
+
+	@Test
+	void 원본이_없는_예전_캐릭터는_후보_그림으로_걷기_시트를_만든다() {
+		byte[] candidate = chose(1, null);
+
+		processor.generateSpriteSheet(character.getId());
+
+		assertThat(spriteGenerator.input).isEqualTo(candidate);
+		assertThat(character.getStatus()).isEqualTo(CharacterStatus.COMPLETE);
+	}
+
+	/** slot 번 후보를 고른 상태로 만든다 (원본이 null 이면 원본 없이). 저장한 후보 그림을 돌려준다 */
+	private byte[] chose(int slot, byte[] source) {
+		String key = "characters/%s/candidates/0-%d.png".formatted(character.getId(), slot);
+		byte[] candidate = new ImagePostProcessor().candidate(new FakeImageGenerator().generateCandidate(new byte[0], "image/jpeg", slot));
+		storage.put(key, candidate, "image/png");
+		if (source != null) {
+			storage.put(key.replace(".png", "-source"), source, "image/png");
+		}
+		ReflectionTestUtils.setField(character, "imageKey", key);
+		ReflectionTestUtils.setField(character, "status", CharacterStatus.PENDING_SPRITE);
+		return candidate;
+	}
+
 	private List<Integer> slots() {
 		return savedCandidates.stream().map(c -> (int) c.getSlot()).toList();
 	}
 
-	/** 칸마다 성공(가짜 그림) 또는 정해 둔 예외 */
+	/** 칸마다 성공(가짜 그림) 또는 정해 둔 예외. oddTimes 칸은 그 횟수만큼 비율이 틀린 그림(odd)을 준다 */
 	private static class ScriptedGenerator implements CandidateGenerator {
 		final Map<Integer, RuntimeException> failWith = new ConcurrentHashMap<>();
 		final Set<Integer> calledSlots = ConcurrentHashMap.newKeySet();
+		final Map<Integer, Integer> oddTimes = new ConcurrentHashMap<>();
+		volatile java.util.function.Supplier<byte[]> odd = ScriptedGenerator::tallPerson;
+		final Map<Integer, Integer> calls = new ConcurrentHashMap<>();
 		private final FakeImageGenerator fake = new FakeImageGenerator();
 
 		@Override
 		public byte[] generateCandidate(byte[] photo, String photoMimeType, int slot) {
 			calledSlots.add(slot);
+			int call = calls.merge(slot, 1, Integer::sum);
 			RuntimeException error = failWith.get(slot);
 			if (error != null) {
 				throw error;
 			}
+			if (call <= oddTimes.getOrDefault(slot, 0)) {
+				return odd.get();
+			}
 			return fake.generateCandidate(photo, photoMimeType, slot);
+		}
+
+		/** 머리 폭 12 / 키 60 = 0.2 */
+		static byte[] tallPerson() {
+			return person(26, 12, 12, 48);
+		}
+
+		/** 머리 폭 40 / 키 60 = 0.67 */
+		static byte[] bigHeadPerson() {
+			return person(12, 40, 30, 30);
+		}
+
+		private static byte[] person(int headX, int headWidth, int headHeight, int bodyHeight) {
+			BufferedImage img = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+			Graphics2D g = img.createGraphics();
+			g.setColor(Color.DARK_GRAY);
+			g.fillRect(headX, 2, headWidth, headHeight);
+			g.fillRect(24, 2 + headHeight, 16, bodyHeight);
+			g.dispose();
+			try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+				ImageIO.write(img, "png", out);
+				return out.toByteArray();
+			}
+			catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
+		}
+	}
+
+	/** 가짜 걷기 생성기에 무엇을 보냈는지 기록 */
+	private static class RecordingSpriteGenerator implements SpriteSheetGenerator {
+		volatile byte[] input;
+
+		@Override
+		public byte[] generateSpriteSheet(byte[] character) {
+			input = character;
+			return new FakeImageGenerator().generateSpriteSheet(character);
 		}
 	}
 

@@ -4,12 +4,13 @@ package com.wedding.guestbook.generation;
  * 1단계: 하객 사진 → 닮은 정면 픽셀 캐릭터 후보.
  * 구현체는 app.generation.candidates 설정으로 고른다 (GenerationConfig 참고).
  *
- * <p>한 번에 한 장씩 만든다. 4장을 한꺼번에 받으면 1장만 실패해도 4장을 다 버리고 다시 만들어야 해서,
- * 칸(slot)마다 따로 만들고 성공한 장은 바로 저장한다 (CharacterGenerationProcessor).
+ * <p>한 번에 한 장씩 만든다. 칸(slot)마다 따로 만들고 성공한 장은 바로 저장한다 (CharacterGenerationProcessor).
+ * 지금은 1칸이지만 칸 구조는 그대로 둬서, 장 수를 다시 늘려도 처리기는 그대로 쓴다.
  */
 public interface CandidateGenerator {
 
-	int CANDIDATE_COUNT = 4;
+	/** 하객마다 캐릭터 1장. 예전엔 4장 중에 골랐는데 고르는 단계를 없앴다 (사진 → 캐릭터 → 이름·메시지) */
+	int CANDIDATE_COUNT = 1;
 
 	/**
 	 * @param photo         하객 사진

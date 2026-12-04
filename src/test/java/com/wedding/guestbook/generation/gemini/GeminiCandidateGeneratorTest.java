@@ -65,10 +65,16 @@ class GeminiCandidateGeneratorTest {
 	}
 
 	@Test
-	void 프롬프트는_신랑_몸통에_사진_속_사람을_입히고_글자는_그리지_않게_한다() {
+	void 프롬프트는_얼굴_없는_몸통에_사진_속_사람을_입히고_꼬마_비율을_지키게_한다() {
 		assertThat(GeminiCandidateGenerator.PROMPT)
 				.contains("IMAGE 1", "IMAGE 2", "IMAGE 3", "BODY TEMPLATE", "Facial expression", "NO LETTERS", "#FF00FF")
-				.doesNotContain("gentle smile"); // 표정은 사진을 따른다 (모두 같은 미소가 되지 않게)
+				// 몸통 템플릿에 얼굴이 있으면 남자 하객이 신랑 얼굴이 됐다 → 얼굴 없는 템플릿 + 얼굴은 사진에서만
+				.contains("blank gray head", "THE MOST IMPORTANT RULE")
+				// 전신 셀카를 보내면 머리가 작고 몸이 긴 캐릭터가 나왔다 → 비율을 숫자로 못 박는다
+				.contains("CHIBI PROPORTIONS", "between 45% and 50%")
+				// 사용자가 고른 후보처럼 굵은 도트: 매끈한 일러스트처럼 나온 후보가 있었다 → 목표 모습을 구체적으로
+				.contains("THE TARGET LOOK", "about 48", "one block thick", "2 or 3 flat shades")
+				.doesNotContain("gentle smile", "groom in a tuxedo"); // 표정은 사진을 따른다 (모두 같은 미소가 되지 않게)
 	}
 
 	@Test

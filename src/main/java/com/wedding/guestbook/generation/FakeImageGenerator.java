@@ -25,29 +25,35 @@ public class FakeImageGenerator implements CandidateGenerator, SpriteSheetGenera
 		return png(drawPerson(COLORS[slot % COLORS.length], 0));
 	}
 
+	/** AI 처럼 6포즈를 한 장(3열 x 2행, 마젠타 바탕)에. 12칸 배치는 ImagePostProcessor.spriteSheet 가 한다 */
 	@Override
 	public byte[] generateSpriteSheet(byte[] character) {
-		BufferedImage sheet = new BufferedImage(SIZE * 4, SIZE * 3, BufferedImage.TYPE_INT_ARGB);
+		int cell = SIZE * 5;
+		int scale = 4;
+		int[] steps = { 0, 1, 3, 1, 0, 2 }; // 걷는 느낌만 나도록 포즈마다 다리 간격을 바꾼다
+		BufferedImage sheet = new BufferedImage(cell * 3, cell * 2, BufferedImage.TYPE_INT_RGB);
 		Graphics2D g = sheet.createGraphics();
-		for (int row = 0; row < 3; row++) {
-			for (int col = 0; col < 4; col++) {
-				// 걷는 느낌만 나도록 프레임마다 다리 위치를 조금씩 바꾼다
-				g.drawImage(drawPerson(COLORS[row], col % 2 == 0 ? 0 : 2), col * SIZE, row * SIZE, null);
-			}
+		g.setColor(new Color(0xFF00FF));
+		g.fillRect(0, 0, sheet.getWidth(), sheet.getHeight());
+		for (int i = 0; i < steps.length; i++) {
+			int x = (i % 3) * cell + (cell - SIZE * scale) / 2;
+			int y = (i / 3) * cell + (cell - SIZE * scale) / 2;
+			g.drawImage(drawPerson(COLORS[0], steps[i]), x, y, SIZE * scale, SIZE * scale, null);
 		}
 		g.dispose();
 		return png(sheet);
 	}
 
+	/** 신랑·신부처럼 머리가 큰 꼬마 비율 (머리 폭 26 / 키 54 ≈ 0.48). 비율 검사(headRatioOk)를 통과해야 개발 중에 두 번씩 만들지 않는다 */
 	private static BufferedImage drawPerson(Color body, int step) {
 		BufferedImage img = new BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D g = img.createGraphics();
-		g.setColor(new Color(0xF2D0B5));
-		g.fillRect(24, 8, 16, 16); // 얼굴
 		g.setColor(new Color(0x3E2C23));
-		g.fillRect(22, 6, 20, 6); //  머리카락
+		g.fillRect(19, 4, 26, 8); //  머리카락
+		g.setColor(new Color(0xF2D0B5));
+		g.fillRect(22, 12, 20, 14); // 얼굴
 		g.setColor(body);
-		g.fillRect(20, 24, 24, 20); // 몸
+		g.fillRect(20, 26, 24, 18); // 몸
 		g.setColor(new Color(0x2B2B2B));
 		g.fillRect(24 - step, 44, 6, 14); // 다리
 		g.fillRect(34 + step, 44, 6, 14);

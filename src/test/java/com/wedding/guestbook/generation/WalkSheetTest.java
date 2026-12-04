@@ -1,0 +1,254 @@
+package com.wedding.guestbook.generation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+
+import javax.imageio.ImageIO;
+
+import org.junit.jupiter.api.Test;
+
+/**
+ * AI 가 그린 6포즈 한 장(3열 x 2행) → 하객 화면용 12칸 걷기 시트(4열 x 3행).
+ * AI 는 칸마다 크기, 다리 길이, 방향을 제멋대로 그린다. 그걸 일부러 섞은 가짜 그림으로 확인한다.
+ */
+class WalkSheetTest {
+
+	private static final int CELL = ImagePostProcessor.CHARACTER_SIZE;
+	private static final Color MAGENTA = new Color(0xFF00FF);
+	private static final Color HAIR = new Color(0x202020);
+	private static final Color SKIN = new Color(0xF2C8A8);
+	/** 포즈마다 옷 색을 다르게 해서 결과 칸이 어느 포즈인지 알아본다 */
+	private static final Color[] POSE_COLORS = { new Color(0xD03030), new Color(0x30A030), new Color(0x3050D0),
+			new Color(0xE0C020), new Color(0x20B0B0), new Color(0xE07010) };
+
+	private final ImagePostProcessor processor = new ImagePostProcessor();
+
+	/** 후보(왼쪽 보기, 192px 캔버스 바닥에 키 168px) */
+	private static byte[] candidate() throws IOException {
+		BufferedImage img = new BufferedImage(CELL, CELL, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = img.createGraphics();
+		person(g, CELL / 2, CELL, 3, POSE_COLORS[0], true, 16, 4);
+		g.dispose();
+		return png(img);
+	}
+
+	/**
+	 * AI 6포즈 흉내: 960x640 마젠타 바탕, 320px 칸마다 한 명.
+	 * 크기(unit)가 칸마다 다르고, 4번 칸은 다리가 길고, 뒤쪽 세 칸은 반대(오른쪽)를 본다.
+	 */
+	private static BufferedImage poses() {
+		double[] units = { 4, 4, 5, 4, 3.5, 4.5 };
+		int[] legs = { 16, 16, 16, 22, 16, 16 };
+		BufferedImage img = new BufferedImage(960, 640, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = img.createGraphics();
+		g.setColor(MAGENTA);
+		g.fillRect(0, 0, 960, 640);
+		for (int i = 0; i < 6; i++) {
+			int cx = (i % 3) * 320 + 160;
+			int bottom = (i / 3) * 320 + 300;
+			person(g, cx, bottom, units[i], POSE_COLORS[i], i < 3, legs[i], 2 + i);
+		}
+		g.dispose();
+		return img;
+	}
+
+	/**
+	 * 머리(머리카락 + 한쪽으로 치우친 얼굴) / 옷 / 다리 두 개. faceLeft 면 얼굴이 머리 왼쪽에 있다 (= 왼쪽을 본다).
+	 * 키 = (22 + 18 + legLength) * unit
+	 */
+	private static void person(Graphics2D g, int cx, int bottom, double u, Color body, boolean faceLeft, int legLength,
+			int spread) {
+		int top = bottom - (int) Math.round((40 + legLength) * u);
+		int headW = (int) Math.round(26 * u);
+		g.setColor(HAIR);
+		g.fillRect(cx - headW / 2, top, headW, (int) Math.round(22 * u));
+		g.setColor(SKIN);
+		int faceW = (int) Math.round(14 * u);
+		int faceX = faceLeft ? cx - headW / 2 + (int) Math.round(2 * u) : cx + headW / 2 - (int) Math.round(2 * u) - faceW;
+		g.fillRect(faceX, top + (int) Math.round(8 * u), faceW, (int) Math.round(12 * u));
+		g.setColor(body);
+		int bodyW = (int) Math.round(20 * u);
+		g.fillRect(cx - bodyW / 2, top + (int) Math.round(22 * u), bodyW, (int) Math.round(18 * u));
+		g.setColor(HAIR);
+		int legW = (int) Math.round(6 * u);
+		int legTop = top + (int) Math.round(40 * u);
+		g.fillRect(cx - (int) Math.round(spread * u) - legW, legTop, legW, bottom - legTop);
+		g.fillRect(cx + (int) Math.round(spread * u), legTop, legW, bottom - legTop);
+	}
+
+	@Test
+	void 여섯_포즈를_배치표대로_12칸_시트로_만든다() throws IOException {
+		BufferedImage sheet = read(processor.spriteSheet(png(poses()), candidate()));
+
+		assertThat(sheet.getWidth()).isEqualTo(CELL * ImagePostProcessor.SPRITE_COLUMNS);
+		assertThat(sheet.getHeight()).isEqualTo(CELL * ImagePostProcessor.SPRITE_ROWS);
+		for (int i = 0; i < 12; i++) {
+			BufferedImage cell = cell(sheet, i);
+			int[] box = box(cell);
+			int y = box[1] + (int) ((box[3] - box[1]) * 0.48); // 목 바로 아래 = 옷
+			Color expected = POSE_COLORS[ImagePostProcessor.WALK_LAYOUT[i]];
+			assertThat(near(new Color(cell.getRGB(headCenter(cell), y), true), expected))
+					.as("%d번 칸은 %d번 포즈", i, ImagePostProcessor.WALK_LAYOUT[i]).isTrue();
+		}
+	}
+
+	@Test
+	void 모든_칸이_후보와_같은_키_같은_머리_폭_같은_바닥() throws IOException {
+		BufferedImage sheet = read(processor.spriteSheet(png(poses()), candidate()));
+
+		int[] first = box(cell(sheet, 0));
+		int firstHead = headWidth(cell(sheet, 0));
+		assertThat(first[3] - first[1]).as("후보 키 168px").isBetween(167, 169);
+		for (int i = 0; i < 12; i++) {
+			BufferedImage cell = cell(sheet, i);
+			int[] box = box(cell);
+			assertThat(box[3] - box[1]).as("%d번 칸 키", i).isBetween(167, 169);
+			assertThat(headWidth(cell)).as("%d번 칸 머리 폭", i).isBetween(firstHead - 2, firstHead + 2);
+			assertThat(box[3]).as("%d번 칸 발이 바닥", i).isEqualTo(CELL);
+		}
+	}
+
+	@Test
+	void 칸마다_방향이_달라도_모두_오른쪽을_보게_맞춘다() throws IOException {
+		// 하객 화면은 시트가 오른쪽을 본다고 보고, 왼쪽으로 걸을 때만 뒤집는다
+		BufferedImage sheet = read(processor.spriteSheet(png(poses()), candidate()));
+
+		for (int i = 0; i < 12; i++) {
+			BufferedImage cell = cell(sheet, i);
+			assertThat(faceCenter(cell)).as("%d번 칸 얼굴이 머리 오른쪽", i).isGreaterThan(headCenter(cell));
+		}
+	}
+
+	@Test
+	void 캐릭터_안의_작은_마젠타_틈도_지운다() throws IOException {
+		// 배경과 거리가 멀어 갇힌 배경 지우기(60)에는 안 걸리지만 누가 봐도 보라색인 작은 점 (머리카락 사이에 남았었다)
+		BufferedImage poses = poses();
+		for (int y = 100; y < 104; y++) {
+			for (int x = 150; x < 154; x++) {
+				poses.setRGB(x, y, new Color(200, 60, 190).getRGB());
+			}
+		}
+
+		BufferedImage sheet = read(processor.spriteSheet(png(poses), candidate()));
+
+		for (int y = 0; y < sheet.getHeight(); y++) {
+			for (int x = 0; x < sheet.getWidth(); x++) {
+				int argb = sheet.getRGB(x, y);
+				int r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
+				boolean purple = (argb >>> 24) >= 128 && Math.abs(r - b) < 60 && Math.min(r, b) - g > 60;
+				assertThat(purple).as("(%d,%d) 보라 점", x, y).isFalse();
+			}
+		}
+	}
+
+	@Test
+	void 머리_비율로_길쭉하거나_머리가_너무_큰_후보를_알아본다() throws IOException {
+		BufferedImage chibi = new BufferedImage(CELL, CELL, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = chibi.createGraphics();
+		person(g, CELL / 2, CELL, 3, POSE_COLORS[0], true, 16, 4); // 머리 폭 78 / 키 168 = 0.46
+		g.dispose();
+		BufferedImage tall = new BufferedImage(CELL, CELL, BufferedImage.TYPE_INT_ARGB);
+		g = tall.createGraphics();
+		person(g, CELL / 2, CELL, 2, POSE_COLORS[0], true, 50, 4); // 머리 폭 52 / 키 180 = 0.29
+		g.dispose();
+
+		BufferedImage bigHead = new BufferedImage(CELL, CELL, BufferedImage.TYPE_INT_ARGB);
+		g = bigHead.createGraphics();
+		person(g, CELL / 2, CELL, 3.5, POSE_COLORS[0], true, 6, 2); // 머리 폭 91 / 키 161 = 0.57
+		g.dispose();
+
+		// 사용자가 고른 기준: 마음에 든 후보 0.49, 머리가 작고 몸이 긴 후보 0.43, 머리가 너무 큰 후보 0.54
+		assertThat(ImagePostProcessor.headRatioOk(processor.headRatio(png(chibi)))).isTrue();
+		assertThat(ImagePostProcessor.headRatioOk(processor.headRatio(png(tall)))).isFalse();
+		assertThat(ImagePostProcessor.headRatioOk(processor.headRatio(png(bigHead)))).isFalse();
+		assertThat(ImagePostProcessor.headRatioOk(0.43)).isFalse();
+		assertThat(ImagePostProcessor.headRatioOk(0.49)).isTrue();
+		assertThat(ImagePostProcessor.headRatioOk(0.54)).isFalse();
+	}
+
+	private static BufferedImage cell(BufferedImage sheet, int i) {
+		return sheet.getSubimage((i % 4) * CELL, (i / 4) * CELL, CELL, CELL);
+	}
+
+	/** {왼, 위, 오른(끝+1), 아래(끝+1)} */
+	private static int[] box(BufferedImage img) {
+		int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = -1, maxY = -1;
+		for (int y = 0; y < img.getHeight(); y++) {
+			for (int x = 0; x < img.getWidth(); x++) {
+				if ((img.getRGB(x, y) >>> 24) >= 128) {
+					minX = Math.min(minX, x);
+					minY = Math.min(minY, y);
+					maxX = Math.max(maxX, x);
+					maxY = Math.max(maxY, y);
+				}
+			}
+		}
+		return new int[] { minX, minY, maxX + 1, maxY + 1 };
+	}
+
+	/** 키의 위 30% 안에서 불투명한 열의 폭 */
+	private static int headWidth(BufferedImage img) {
+		int[] span = headSpan(img);
+		return span[1] - span[0] + 1;
+	}
+
+	private static int headCenter(BufferedImage img) {
+		int[] span = headSpan(img);
+		return (span[0] + span[1]) / 2;
+	}
+
+	private static int[] headSpan(BufferedImage img) {
+		int[] box = box(img);
+		int bottom = box[1] + (int) ((box[3] - box[1]) * 0.3);
+		int left = Integer.MAX_VALUE, right = -1;
+		for (int y = box[1]; y < bottom; y++) {
+			for (int x = 0; x < img.getWidth(); x++) {
+				if ((img.getRGB(x, y) >>> 24) >= 128) {
+					left = Math.min(left, x);
+					right = Math.max(right, x);
+				}
+			}
+		}
+		return new int[] { left, right };
+	}
+
+	/** 머리 높이 안에서 피부색 픽셀의 가운데 x */
+	private static double faceCenter(BufferedImage img) {
+		int[] box = box(img);
+		int bottom = box[1] + (int) ((box[3] - box[1]) * 0.4);
+		long sum = 0;
+		int count = 0;
+		for (int y = box[1]; y < bottom; y++) {
+			for (int x = 0; x < img.getWidth(); x++) {
+				int argb = img.getRGB(x, y);
+				int r = (argb >> 16) & 0xFF, g = (argb >> 8) & 0xFF, b = argb & 0xFF;
+				if ((argb >>> 24) >= 128 && r > 200 && g > 150 && r > b + 30) {
+					sum += x;
+					count++;
+				}
+			}
+		}
+		return (double) sum / count;
+	}
+
+	private static boolean near(Color a, Color b) {
+		return Math.abs(a.getRed() - b.getRed()) < 40 && Math.abs(a.getGreen() - b.getGreen()) < 40
+				&& Math.abs(a.getBlue() - b.getBlue()) < 40;
+	}
+
+	private static byte[] png(BufferedImage img) throws IOException {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		ImageIO.write(img, "png", out);
+		return out.toByteArray();
+	}
+
+	private static BufferedImage read(byte[] bytes) throws IOException {
+		return ImageIO.read(new ByteArrayInputStream(bytes));
+	}
+}

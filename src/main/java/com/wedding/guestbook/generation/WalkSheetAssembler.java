@@ -1,0 +1,247 @@
+package com.wedding.guestbook.generation;
+
+import static com.wedding.guestbook.generation.ImagePostProcessor.CHARACTER_SIZE;
+import static com.wedding.guestbook.generation.ImagePostProcessor.SPRITE_COLUMNS;
+import static com.wedding.guestbook.generation.ImagePostProcessor.SPRITE_ROWS;
+import static com.wedding.guestbook.generation.ImagePostProcessor.WALK_LAYOUT;
+
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * AI 가 그린 6포즈 한 장(3열 x 2행) → 하객 화면용 12칸 걷기 시트(4열 x 3행, 칸마다 192px, 오른쪽 보기).
+ *
+ * <p>AI 는 같은 그림 안에서도 칸마다 크기, 다리 길이, 방향을 조금씩 다르게 그린다. 그대로 재생하면 커졌다 작아졌다 하고
+ * 어떤 칸은 뒷걸음질한다. 그래서:
+ * <ol>
+ * <li>칸 나누기: 균등하게 자르지 않고 캐릭터 사이의 빈 배경을 찾아 나눈다 (AI 는 칸 간격을 고르게 그리지 않는다).
+ * <li>크기: 첫 칸(정지)을 후보와 같은 키로 맞추고, 나머지는 머리 폭을 첫 칸과 같게 한 뒤 목 아래만 세로로 늘려 키를 맞춘다.
+ *     머리만 맞추면 키가, 키만 맞추면 머리가 칸마다 달랐다.
+ * <li>방향: 칸마다 머리 부분을 "오른쪽 보는 후보(=후보 좌우 반전)" 와 "왼쪽 보는 후보" 에 비교해 가까운 쪽으로 정하고,
+ *     왼쪽이면 뒤집는다. AI 가 6칸을 통째로 반전해 그린 적도, 반전하지 않은 적도 있어서 매번 재야 한다.
+ * <li>배치: WALK_LAYOUT 순서로 12칸에 놓는다. 머리 가운데를 칸 가운데에, 발을 칸 바닥에.
+ * </ol>
+ */
+final class WalkSheetAssembler {
+
+	static final int POSE_COLUMNS = 3;
+	static final int POSE_ROWS = 2;
+	/** 목 위치(키의 비율). 이 아래만 늘려 키를 맞춘다 — 머리·얼굴은 비율을 유지해야 다른 사람처럼 안 보인다 */
+	private static final double NECK = 0.42;
+	/** 방향을 비교할 때 보는 부분: 키의 위쪽 절반(머리와 어깨). 다리는 포즈마다 달라서 뺀다 */
+	private static final double DIRECTION_PART = 0.5;
+	private static final int SIGNATURE_SIZE = 32;
+
+	private WalkSheetAssembler() {
+	}
+
+	/**
+	 * @param poses     배경을 지운 6포즈 그림
+	 * @param candidate 고른 후보 (ImagePostProcessor.candidate 결과: 정사각 캔버스 바닥에 왼쪽 보기)
+	 */
+	static BufferedImage assemble(BufferedImage poses, BufferedImage candidate) {
+		List<BufferedImage> cells = split(poses);
+		BufferedImage body = ImagePostProcessor.cropToContent(candidate);
+		// 후보가 캔버스에서 차지하는 비율 그대로 192px 칸에 (가짜 생성기의 64px 후보도 같은 비율로 커진다)
+		int height = (int) Math.round(body.getHeight() * (double) CHARACTER_SIZE / candidate.getHeight());
+
+		List<BufferedImage> frames = new ArrayList<>();
+		BufferedImage still = cells.getFirst();
+		frames.add(ImagePostProcessor.resize(still,
+				Math.max(1, (int) Math.round(still.getWidth() * (double) height / still.getHeight())), height));
+		int headWidth = headSpan(frames.getFirst())[2];
+		for (BufferedImage cell : cells.subList(1, cells.size())) {
+			frames.add(fit(cell, headWidth, height));
+		}
+
+		double[] facingLeft = signature(body);
+		double[] facingRight = signature(mirror(body));
+		for (int i = 0; i < frames.size(); i++) {
+			double[] s = signature(frames.get(i));
+			if (distance(s, facingLeft) < distance(s, facingRight)) {
+				frames.set(i, mirror(frames.get(i)));
+			}
+		}
+
+		BufferedImage sheet = new BufferedImage(CHARACTER_SIZE * SPRITE_COLUMNS, CHARACTER_SIZE * SPRITE_ROWS,
+				BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = sheet.createGraphics();
+		for (int i = 0; i < WALK_LAYOUT.length; i++) {
+			BufferedImage frame = frames.get(WALK_LAYOUT[i]);
+			int cellX = (i % SPRITE_COLUMNS) * CHARACTER_SIZE;
+			int cellY = (i / SPRITE_COLUMNS) * CHARACTER_SIZE;
+			g.setClip(cellX, cellY, CHARACTER_SIZE, CHARACTER_SIZE); // 다리를 넓게 벌린 칸이 옆 칸으로 넘어가지 않게
+			int[] head = headSpan(frame);
+			g.drawImage(frame, cellX + CHARACTER_SIZE / 2 - head[3], cellY + CHARACTER_SIZE - frame.getHeight(), null);
+		}
+		g.dispose();
+		return sheet;
+	}
+
+	/** 머리 폭을 headWidth 로 맞춘 뒤(전체 배율), 목 아래만 세로로 늘리거나 줄여 키를 height 로 */
+	private static BufferedImage fit(BufferedImage cell, int headWidth, int height) {
+		double k = (double) headWidth / headSpan(cell)[2];
+		BufferedImage scaled = ImagePostProcessor.resize(cell,
+				Math.max(1, (int) Math.round(cell.getWidth() * k)), Math.max(1, (int) Math.round(cell.getHeight() * k)));
+		int neck = Math.min((int) (scaled.getHeight() * NECK), height - 1);
+		BufferedImage lower = ImagePostProcessor.resize(scaled.getSubimage(0, neck, scaled.getWidth(), scaled.getHeight() - neck),
+				scaled.getWidth(), height - neck);
+
+		BufferedImage out = new BufferedImage(scaled.getWidth(), height, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = out.createGraphics();
+		g.drawImage(scaled.getSubimage(0, 0, scaled.getWidth(), neck), 0, 0, null);
+		g.drawImage(lower, 0, neck, null);
+		g.dispose();
+		return out;
+	}
+
+	/** 캐릭터 사이의 빈 배경을 찾아 POSE_ROWS x POSE_COLUMNS 칸으로 나누고, 칸마다 캐릭터만 잘라 낸다 (왼쪽 위부터) */
+	static List<BufferedImage> split(BufferedImage img) {
+		List<BufferedImage> cells = new ArrayList<>();
+		boolean[] rowFilled = new boolean[img.getHeight()];
+		for (int y = 0; y < img.getHeight(); y++) {
+			for (int x = 0; x < img.getWidth() && !rowFilled[y]; x++) {
+				rowFilled[y] = opaque(img.getRGB(x, y));
+			}
+		}
+		for (int[] rows : bands(rowFilled, POSE_ROWS)) {
+			boolean[] columnFilled = new boolean[img.getWidth()];
+			for (int x = 0; x < img.getWidth(); x++) {
+				for (int y = rows[0]; y < rows[1] && !columnFilled[x]; y++) {
+					columnFilled[x] = opaque(img.getRGB(x, y));
+				}
+			}
+			for (int[] columns : bands(columnFilled, POSE_COLUMNS)) {
+				BufferedImage part = img.getSubimage(columns[0], rows[0], columns[1] - columns[0], rows[1] - rows[0]);
+				cells.add(copy(ImagePostProcessor.cropToContent(part)));
+			}
+		}
+		return cells;
+	}
+
+	/**
+	 * 채워진 구간 중 가장 긴 count 개를 캐릭터로 보고, 그 사이 빈칸의 가운데에서 자른다.
+	 * 머리카락 끝 같은 작은 조각이 따로 떨어져 있어도 긴 구간만 세므로 칸 수가 틀어지지 않는다.
+	 * 구간이 count 개보다 적으면(캐릭터끼리 붙음) 균등하게 자른다.
+	 */
+	private static List<int[]> bands(boolean[] filled, int count) {
+		List<int[]> spans = new ArrayList<>();
+		int start = -1;
+		for (int i = 0; i <= filled.length; i++) {
+			boolean on = i < filled.length && filled[i];
+			if (on && start < 0) {
+				start = i;
+			}
+			else if (!on && start >= 0) {
+				spans.add(new int[] { start, i });
+				start = -1;
+			}
+		}
+		List<int[]> cuts = new ArrayList<>();
+		if (spans.size() < count) {
+			for (int i = 0; i < count; i++) {
+				cuts.add(new int[] { filled.length * i / count, filled.length * (i + 1) / count });
+			}
+			return cuts;
+		}
+		List<int[]> longest = new ArrayList<>(spans);
+		longest.sort((a, b) -> (b[1] - b[0]) - (a[1] - a[0]));
+		longest = new ArrayList<>(longest.subList(0, count));
+		longest.sort((a, b) -> a[0] - b[0]);
+		int from = 0;
+		for (int i = 0; i < count; i++) {
+			int to = i == count - 1 ? filled.length : (longest.get(i)[1] + longest.get(i + 1)[0]) / 2;
+			cuts.add(new int[] { from, to });
+			from = to;
+		}
+		return cuts;
+	}
+
+	/**
+	 * 머리(키의 위 30%)의 {왼쪽, 오른쪽, 폭, 가운데}.
+	 * 몸통·팔·다리는 포즈마다 폭이 달라지지만 머리는 그대로라 크기와 위치를 맞추는 기준으로 쓴다.
+	 */
+	static int[] headSpan(BufferedImage img) {
+		int top = -1;
+		int bottom = -1;
+		for (int y = 0; y < img.getHeight(); y++) {
+			for (int x = 0; x < img.getWidth(); x++) {
+				if (opaque(img.getRGB(x, y))) {
+					if (top < 0) {
+						top = y;
+					}
+					bottom = y;
+					break;
+				}
+			}
+		}
+		if (top < 0) {
+			throw new IllegalStateException("칸에 캐릭터가 없습니다");
+		}
+		int headBottom = top + (int) ((bottom - top + 1) * 0.3);
+		int left = Integer.MAX_VALUE;
+		int right = -1;
+		for (int y = top; y < Math.max(headBottom, top + 1); y++) {
+			for (int x = 0; x < img.getWidth(); x++) {
+				if (opaque(img.getRGB(x, y))) {
+					left = Math.min(left, x);
+					right = Math.max(right, x);
+				}
+			}
+		}
+		return new int[] { left, right, right - left + 1, (left + right + 1) / 2 };
+	}
+
+	/** 머리와 어깨 부분을 32x32 로 줄인 색 (투명도를 곱해서: 투명한 곳은 0) */
+	private static double[] signature(BufferedImage img) {
+		BufferedImage body = ImagePostProcessor.cropToContent(img);
+		int part = Math.max(1, (int) (body.getHeight() * DIRECTION_PART));
+		BufferedImage small = ImagePostProcessor.resizeSmooth(body.getSubimage(0, 0, body.getWidth(), part),
+				SIGNATURE_SIZE, SIGNATURE_SIZE);
+		double[] values = new double[SIGNATURE_SIZE * SIGNATURE_SIZE * 3];
+		int i = 0;
+		for (int y = 0; y < SIGNATURE_SIZE; y++) {
+			for (int x = 0; x < SIGNATURE_SIZE; x++) {
+				int argb = small.getRGB(x, y);
+				double a = ((argb >>> 24) & 0xFF) / 255.0;
+				values[i++] = ((argb >> 16) & 0xFF) * a;
+				values[i++] = ((argb >> 8) & 0xFF) * a;
+				values[i++] = (argb & 0xFF) * a;
+			}
+		}
+		return values;
+	}
+
+	private static double distance(double[] a, double[] b) {
+		double sum = 0;
+		for (int i = 0; i < a.length; i++) {
+			sum += Math.abs(a[i] - b[i]);
+		}
+		return sum;
+	}
+
+	static BufferedImage mirror(BufferedImage img) {
+		BufferedImage out = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_ARGB);
+		for (int y = 0; y < img.getHeight(); y++) {
+			for (int x = 0; x < img.getWidth(); x++) {
+				out.setRGB(img.getWidth() - 1 - x, y, img.getRGB(x, y));
+			}
+		}
+		return out;
+	}
+
+	/** getSubimage 는 원본과 픽셀을 같이 쓴다 → 뒤에서 원본을 고쳐도 영향 없게 복사 */
+	private static BufferedImage copy(BufferedImage img) {
+		BufferedImage out = new BufferedImage(img.getWidth(), img.getHeight(), BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = out.createGraphics();
+		g.drawImage(img, 0, 0, null);
+		g.dispose();
+		return out;
+	}
+
+	private static boolean opaque(int argb) {
+		return (argb >>> 24) >= 16;
+	}
+}

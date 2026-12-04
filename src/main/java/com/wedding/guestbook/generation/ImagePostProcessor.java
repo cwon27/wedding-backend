@@ -9,6 +9,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.imageio.ImageIO;
 
@@ -18,7 +20,7 @@ import org.springframework.stereotype.Component;
  * 생성기 결과를 항상 같은 형식으로 맞춘다. 어떤 생성기를 쓰든 이 단계를 거친다.
  *
  * <p>후보: 배경 제거 → 캐릭터 영역만 자르기 → 192x192 안에 발이 바닥에 닿게 부드럽게 줄여 배치
- * <p>스프라이트시트: 4x3 시트 크기로 맞추기 (TODO: 프레임 정렬은 걷기 시트 생성기를 정한 뒤 추가)
+ * <p>걷기 시트: AI 6포즈 그림 → 배경 제거 → 12칸 시트로 크기·방향 맞춰 배치 (WalkSheetAssembler)
  *
  * <p>AI 그림은 "픽셀 아트" 스타일이지만 진짜 작은 도트가 아니라 1024px 그림이다. 64px 진짜 도트로 줄이면
  * 얼굴 같은 세밀한 곳이 깨져서, AI 그림이 그대로 작아진 모습이 되도록 화면 밀도에 맞는 크기로 부드럽게 줄인다.
@@ -91,8 +93,45 @@ public class ImagePostProcessor {
 		}
 	}
 
-	public byte[] spriteSheet(byte[] image) {
-		return png(resize(toArgb(read(image)), CHARACTER_SIZE * SPRITE_COLUMNS, CHARACTER_SIZE * SPRITE_ROWS));
+	/**
+	 * 12칸 걷기 시트에 놓을 포즈 순서 (AI 6포즈 그림의 칸 번호: 0 = 정지, 1~5 = 걷는 포즈).
+	 * 사용자가 예시 걸음을 보며 정한 배치: 1행 정지·P2·P3·P5 / 2행 P6·P5·정지·G / 3행 P2·P3·P5·P6.
+	 * 하객 화면은 0번 칸(정지)에서 1~2초 서 있다가 1번 칸부터 걷는다 (WALK_STILL_FRAMES = 1).
+	 */
+	public static final int[] WALK_LAYOUT = { 0, 1, 5, 2, 3, 2, 0, 4, 1, 5, 2, 3 };
+
+	/**
+	 * 후보의 머리 폭 / 키 범위. 벗어나면 비율이 틀린 그림으로 보고 처리기가 한 번 다시 만든다.
+	 * 사용자가 실제 후보를 보고 정한 기준: 마음에 든 후보 0.49, "얼굴이 작고 몸통이 김" 0.43 (전신 셀카는 0.39),
+	 * "얼굴이 너무 큼" 0.54. 그래서 0.44 ~ 0.52, 둘 다 틀리면 목표(0.48)에 가까운 쪽.
+	 */
+	public static final double MIN_HEAD_RATIO = 0.44;
+	public static final double MAX_HEAD_RATIO = 0.52;
+	public static final double TARGET_HEAD_RATIO = 0.48;
+
+	public static boolean headRatioOk(double ratio) {
+		return ratio >= MIN_HEAD_RATIO && ratio <= MAX_HEAD_RATIO;
+	}
+
+	/**
+	 * AI 6포즈 그림(3열 x 2행) → 12칸 걷기 시트 (WalkSheetAssembler).
+	 *
+	 * @param candidate 고른 후보 (이 클래스의 candidate 결과). 크기와 방향의 기준이다
+	 */
+	public byte[] spriteSheet(byte[] generated, byte[] candidate) {
+		BufferedImage poses = toArgb(read(generated));
+		removeBackground(poses);
+		removeMagentaLeftovers(poses);
+		BufferedImage sheet = WalkSheetAssembler.assemble(poses, toArgb(read(candidate)));
+		// 걷기 그림은 피부를 밝히기 전의 후보 원본을 보고 그려서, 고른 후보와 피부색을 맞추려고 한 번 밝힌다
+		brightenSkin(sheet);
+		return png(sheet);
+	}
+
+	/** 머리(키의 위 30%) 폭 / 키. 후보 비율 검사용 */
+	public double headRatio(byte[] png) {
+		BufferedImage body = cropToContent(toArgb(read(png)));
+		return (double) WalkSheetAssembler.headSpan(body)[2] / body.getHeight();
 	}
 
 	/**
@@ -163,13 +202,36 @@ public class ImagePostProcessor {
 	private static void removeMagentaSpill(BufferedImage img) {
 		int w = img.getWidth();
 		int h = img.getHeight();
-		// 투명 픽셀에서 SPILL_EDGE 칸 안쪽까지 "가장자리" 로 표시한다 (한 칸씩 SPILL_EDGE 번 넓힌다).
-		// 대각선까지 8방향으로 넓힌다 — 상하좌우로만 넓히면 모서리 픽셀은 거리가 두 배로 세어져 갇힌 틈 모서리에 보라 점이 남았다
+		boolean[] edge = edgeMask(img, SPILL_EDGE);
+
+		for (int y = 0; y < h; y++) {
+			for (int x = 0; x < w; x++) {
+				int argb = img.getRGB(x, y);
+				if (!edge[y * w + x] || alpha(argb) < 16 || !isMagentaTint(argb, SPILL_MIN)) {
+					continue;
+				}
+				int r = (argb >> 16) & 0xFF;
+				int g = (argb >> 8) & 0xFF;
+				int b = argb & 0xFF;
+				int spill = Math.min(r, b) - g;
+				int a = alpha(argb) * (255 - spill) / 255;
+				img.setRGB(x, y, (a << 24) | ((r - spill) << 16) | (g << 8) | (b - spill));
+			}
+		}
+	}
+
+	/**
+	 * 투명 픽셀에서 distance 칸 안쪽까지 "가장자리" 로 표시한다 (한 칸씩 distance 번 넓힌다).
+	 * 대각선까지 8방향으로 넓힌다 — 상하좌우로만 넓히면 모서리 픽셀은 거리가 두 배로 세어져 갇힌 틈 모서리에 보라 점이 남았다
+	 */
+	private static boolean[] edgeMask(BufferedImage img, int distance) {
+		int w = img.getWidth();
+		int h = img.getHeight();
 		boolean[] edge = new boolean[w * h];
 		for (int i = 0; i < w * h; i++) {
 			edge[i] = alpha(img.getRGB(i % w, i / w)) < 16;
 		}
-		for (int step = 0; step < SPILL_EDGE; step++) {
+		for (int step = 0; step < distance; step++) {
 			boolean[] grown = edge.clone();
 			for (int y = 0; y < h; y++) {
 				for (int x = 0; x < w; x++) {
@@ -188,19 +250,76 @@ public class ImagePostProcessor {
 			}
 			edge = grown;
 		}
+		return edge;
+	}
 
+	/** 작은 보라 덩어리로 보는 크기: 그림 넓이의 0.04% 이하 (2K 그림에서 약 1700px, 머리카락 사이 틈 정도) */
+	private static final double POCKET_MAX_AREA = 0.0004;
+	/** 어두운 외곽선의 보라 기운을 빼는 가장자리 폭(px, 원본 기준) */
+	private static final int DARK_SPILL_EDGE = 6;
+
+	/**
+	 * 걷기 그림에 남는 보라를 한 번 더 정리한다 (6포즈를 한 장에 그려서 캐릭터 사이 틈이 많고, 2K 라 번짐 폭도 넓다).
+	 * <ol>
+	 * <li>작은 보라 덩어리: 배경과 거리가 멀어(> 60) 갇힌 배경 지우기에 안 걸린, 누가 봐도 보라인 작은 틈을 지운다.
+	 * <li>지운 자리 둘레에 다시 번짐 빼기.
+	 * <li>가장자리 6px 안의 어두운 보라(외곽선이 물든 것)는 투명하게 하지 않고 색만 검정 쪽으로 되돌린다.
+	 * </ol>
+	 */
+	static void removeMagentaLeftovers(BufferedImage img) {
+		int w = img.getWidth();
+		int h = img.getHeight();
+		boolean[] purple = new boolean[w * h];
+		for (int i = 0; i < w * h; i++) {
+			int argb = img.getRGB(i % w, i / w);
+			int r = (argb >> 16) & 0xFF;
+			int g = (argb >> 8) & 0xFF;
+			int b = argb & 0xFF;
+			purple[i] = alpha(argb) >= 16 && Math.abs(r - b) < 60 && Math.min(r, b) - g > 60;
+		}
+		int maxPocket = (int) (w * h * POCKET_MAX_AREA);
+		boolean[] seen = new boolean[w * h];
+		ArrayDeque<Integer> queue = new ArrayDeque<>();
+		List<Integer> pocket = new ArrayList<>();
+		for (int start = 0; start < w * h; start++) {
+			if (!purple[start] || seen[start]) {
+				continue;
+			}
+			pocket.clear();
+			queue.add(start);
+			seen[start] = true;
+			while (!queue.isEmpty()) {
+				int p = queue.poll();
+				pocket.add(p);
+				int x = p % w;
+				int y = p / w;
+				int[] next = { x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1 };
+				for (int n : next) {
+					if (n >= 0 && purple[n] && !seen[n]) {
+						seen[n] = true;
+						queue.add(n);
+					}
+				}
+			}
+			if (pocket.size() <= maxPocket) {
+				for (int p : pocket) {
+					img.setRGB(p % w, p / w, TRANSPARENT);
+				}
+			}
+		}
+		removeMagentaSpill(img);
+
+		boolean[] edge = edgeMask(img, DARK_SPILL_EDGE);
 		for (int y = 0; y < h; y++) {
 			for (int x = 0; x < w; x++) {
 				int argb = img.getRGB(x, y);
-				if (!edge[y * w + x] || alpha(argb) < 16 || !isMagentaTint(argb, SPILL_MIN)) {
-					continue;
-				}
 				int r = (argb >> 16) & 0xFF;
 				int g = (argb >> 8) & 0xFF;
 				int b = argb & 0xFF;
-				int spill = Math.min(r, b) - g;
-				int a = alpha(argb) * (255 - spill) / 255;
-				img.setRGB(x, y, (a << 24) | ((r - spill) << 16) | (g << 8) | (b - spill));
+				if (edge[y * w + x] && alpha(argb) >= 16 && isMagentaTint(argb, SPILL_MIN) && Math.max(r, b) <= 128) {
+					int spill = Math.min(r, b) - g;
+					img.setRGB(x, y, (argb & 0xFF000000) | ((r - spill) << 16) | (g << 8) | (b - spill));
+				}
 			}
 		}
 	}

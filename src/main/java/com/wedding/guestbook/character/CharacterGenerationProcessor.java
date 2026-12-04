@@ -98,10 +98,17 @@ public class CharacterGenerationProcessor {
 				failures.getFirst());
 	}
 
-	/** 선택한 캐릭터 → 걷기 스프라이트시트 저장 → 상태 COMPLETE */
+	/**
+	 * 선택한 캐릭터 → 걷기 포즈 6개 → 12칸 걷기 시트 저장 → 상태 COMPLETE.
+	 * AI 에는 192px 로 줄이기 전의 후보 원본을 보낸다 (줄인 그림을 보내면 도트가 흐려서 결과도 흐렸다).
+	 * 원본이 없는 예전 캐릭터는 후보 그림을 보낸다.
+	 */
 	public void generateSpriteSheet(UUID characterId) {
 		GuestCharacter character = load(characterId);
-		byte[] sheet = postProcessor.spriteSheet(spriteSheetGenerator.generateSpriteSheet(storage.get(character.getImageKey())));
+		byte[] candidate = storage.get(character.getImageKey());
+		byte[] source = sourceOf(character.getImageKey());
+		byte[] poses = spriteSheetGenerator.generateSpriteSheet(source != null ? source : candidate);
+		byte[] sheet = postProcessor.spriteSheet(poses, candidate);
 
 		String key = "characters/%s/sprite.png".formatted(characterId);
 		storage.put(key, sheet, "image/png");
@@ -130,11 +137,53 @@ public class CharacterGenerationProcessor {
 		deletePhoto(photoToDelete);
 	}
 
+	/**
+	 * 후보 1장: AI → 후처리 → 머리 비율 검사 → 저장.
+	 * 머리가 작고 몸이 길거나(전신 셀카에서 사진 비율을 따라감) 머리가 너무 큰 후보는 한 번만 다시 만든다.
+	 * 다시 만들어도 틀리면 목표 비율에 가까운 쪽을 쓴다 — 칸마다 최대 2장이라 비용 상한이 정해져 있고,
+	 * 다시 만들다 실패하면 처음 것을 버리지 않는다. 하객이 고를 수 없으니(1장) 이 검사가 품질의 마지막 문이다.
+	 */
 	private void createCandidate(UUID characterId, int slot, byte[] photo, String mimeType) {
-		byte[] image = postProcessor.candidate(candidateGenerator.generateCandidate(photo, mimeType, slot));
+		byte[] source = candidateGenerator.generateCandidate(photo, mimeType, slot);
+		byte[] image = postProcessor.candidate(source);
+		double ratio = postProcessor.headRatio(image);
+		if (!ImagePostProcessor.headRatioOk(ratio)) {
+			try {
+				byte[] retrySource = candidateGenerator.generateCandidate(photo, mimeType, slot);
+				byte[] retryImage = postProcessor.candidate(retrySource);
+				if (offTarget(postProcessor.headRatio(retryImage)) < offTarget(ratio)) {
+					source = retrySource;
+					image = retryImage;
+				}
+			}
+			catch (RuntimeException e) {
+				// 다시 만들기가 실패해도 처음 것은 이미 돈을 들였으니 그대로 쓴다
+			}
+		}
 		String key = "characters/%s/candidates/%d-%d.png".formatted(characterId, ROUND, slot);
 		storage.put(key, image, "image/png");
+		// 걷기 시트를 만들 때 쓸 AI 원본 (1024px). 개인 사진이 아니라 AI 가 그린 캐릭터라 원본 사진처럼 지울 필요는 없다
+		storage.put(sourceKey(key), source, "application/octet-stream");
 		tx.executeWithoutResult(status -> candidates.save(new CharacterCandidate(characterId, ROUND, slot, key)));
+	}
+
+	private static double offTarget(double ratio) {
+		return Math.abs(ratio - ImagePostProcessor.TARGET_HEAD_RATIO);
+	}
+
+	/** 후보 그림 키 → 그 후보의 AI 원본 키. DB 에 칸을 늘리지 않으려고 이름 규칙으로 찾는다 */
+	private static String sourceKey(String candidateKey) {
+		return candidateKey.replace(".png", "-source");
+	}
+
+	/** 원본이 없으면(이 기능 전에 만든 후보) null */
+	private byte[] sourceOf(String candidateKey) {
+		try {
+			return storage.get(sourceKey(candidateKey));
+		}
+		catch (RuntimeException e) {
+			return null;
+		}
 	}
 
 	/** 후보가 준비됨 → CHOOSING. 원본 사진은 더 필요 없어서 지운다 (스프라이트는 고른 후보로 만든다) */

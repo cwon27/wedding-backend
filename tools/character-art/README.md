@@ -78,23 +78,40 @@ I am attaching two images.
 - 일러스트처럼 부드러움: `Make it look like a game sprite scaled up: big square pixels.`
 - 사진과 안 닮음: `Keep the same hairstyle, hair color and glasses as in the photo.`
 
-## 하객 후보용 참고 그림 (`src/main/resources/generation/`)
+## 하객용 참고 그림 (`src/main/resources/generation/`)
 
-하객 후보를 만들 때 사진과 같이 보내는 두 장 (`GeminiCandidateGenerator`, 백엔드 ARCHITECTURE 8장):
+하객 캐릭터를 만들 때 AI 에 같이 보내는 세 장 (백엔드 ARCHITECTURE 8장):
 
-| 파일 | 역할 | 만든 방법 |
-|---|---|---|
-| `groom-body.png` | IMAGE 2 몸통 템플릿 — 하객은 이 몸에 얼굴·머리·옷만 바뀐다 | 신랑 대기 시트(`work/couple/groom-sprite.png`) 첫 칸 192px → 마젠타 바탕 → 2배 최근접(384px) → **좌우 반전** (하객은 신랑과 반대, 화면 왼쪽을 본다) |
-| `bride-style.png` | IMAGE 3 그림체 참고 — 얼굴 그리는 방식만 | 신부 대기 시트 첫 칸, 같은 방법 (반전 없음) |
+| 파일 | 쓰는 곳 | 역할 | 만든 방법 |
+|---|---|---|---|
+| `body-template.png` | 후보 IMAGE 2 | 몸통 템플릿 — 하객은 이 몸에 얼굴·머리·옷만 바뀐다 | 신랑 대기 시트 첫 칸 → 마젠타 바탕 384px → **좌우 반전** → **머리(키의 위 42%)를 회색으로 비움** (외곽선은 남김) |
+| `bride-style.png` | 후보 IMAGE 3 | 그림체 참고 — 얼굴 그리는 방식만 | 신부 대기 시트 첫 칸, 마젠타 바탕 384px (반전 없음) |
+| `walk-poses.png` | 걷기 IMAGE 2 | 걷기 포즈 6개 (3x2, 960x640) — 첫 칸 정지 | 아래 "걷기 포즈 템플릿" |
 
 ```python
 from PIL import Image, ImageOps
 cell = Image.open('work/couple/groom-sprite.png').convert('RGBA').crop((0, 0, 192, 192))
 bg = Image.new('RGBA', (192, 192), (255, 0, 255, 255)); bg.alpha_composite(cell)
-ImageOps.mirror(bg.convert('RGB').resize((384, 384), Image.NEAREST)).save('groom-body.png')
+ImageOps.mirror(bg.convert('RGB').resize((384, 384), Image.NEAREST)).save('work/ref-groom-mirrored.png')
+# 그다음 칸 안 캐릭터의 위 42% 를 외곽선 2px 만 남기고 회색(150,150,155)으로 칠한다 → body-template.png
 ```
 
-신랑·신부 그림을 바꾸면 이 두 장도 다시 만든다 (하객 그림체가 같이 바뀌므로 실제 후보를 몇 장 만들어 확인).
+**머리를 비운 이유**: 신랑 얼굴이 있는 템플릿을 보냈더니 남자 하객이 신랑 얼굴로 나왔다. 프롬프트로 막는 것보다 템플릿에서 얼굴을 없애는 게 확실했다.
+
+신랑·신부 그림을 바꿔도 이 그림들은 **그대로 둔다.** 바꾸면 하객 그림체가 같이 바뀌어서 하객 테스트를 다시 해야 한다.
+신랑·신부를 새로 뽑을 때는 하객과 같은 프롬프트·템플릿으로 뽑고(옷만 턱시도·드레스로), 정원에 세우는 용도로만 쓴다.
+
+### 걷기 포즈 템플릿 (`walk-poses.png`)
+
+사용자가 걸음 예시를 보며 고른 6포즈를 **우리 캐릭터로 AI 가 그린 결과**에서 뽑아 회색 실루엣으로 만든 것이다 (예시 사이트 그림은 레포에도 AI 에도 넣지 않는다).
+
+1. 우리 캐릭터 한 명으로 걷기 시트를 만들고(포즈 고르기 → 다리만 다른 칸은 그 칸만 AI 로 다시 그림), 사용자가 12칸 배치를 정했다:
+   `1행 정지·P2·P3·P5 / 2행 P6·P5·정지·G / 3행 P2·P3·P5·P6` → 서로 다른 포즈 6개 (정지, P2, P5, P6, G, P3).
+2. 그 6칸을 후보와 같은 방향(왼쪽 보기)으로 뒤집고, 회색(160,160,165) + 어두운 외곽선 2px 실루엣으로 바꾼 뒤, 머리(위 42%)를 회색으로 비운다.
+3. 3x2, 칸마다 320px, 키 272px 로 바닥에 맞춰 놓는다.
+
+배치 순서는 백엔드 `ImagePostProcessor.WALK_LAYOUT` 과 같아야 한다 (템플릿 칸 번호 = AI 칸 번호).
+**포즈를 바꾸면 이 그림과 `WALK_LAYOUT` 을 같이 바꾼다.**
 
 **버린 방법 — 특징 없는 회색 옷 템플릿**: 처음엔 예시 사이트 캐릭터를 자세 참고로 넣어 AI Studio 에서 "평범한 회색 옷 마네킹" 을 뽑아 템플릿으로 썼다.
 생김새가 섞이지 않는 대신 결과가 템플릿처럼 밋밋하고 얼굴도 덜 닮아서 신랑·신부로 바꿨다. 예시 사이트 그림은 레포에 넣지 않았다.
