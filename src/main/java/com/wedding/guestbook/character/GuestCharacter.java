@@ -60,7 +60,8 @@ public class GuestCharacter {
 
 	private Short spriteRows;
 
-	private boolean hidden;
+	/** 삭제 표시. 정원·방명록 목록에서 빠진다. 관리자 삭제는 내용을 남기고(복구할 수 있게), 보관 기간이 끝난 비동의 캐릭터는 내용까지 비운다 */
+	private boolean deleted;
 
 	/** 필수 동의(개인정보 수집·이용, 국외 이전)를 한 시각. 이 기능 전에 만든 캐릭터는 null */
 	private OffsetDateTime consentedAt;
@@ -82,6 +83,23 @@ public class GuestCharacter {
 		c.deviceId = deviceId;
 		c.status = CharacterStatus.PENDING_CANDIDATES;
 		return c;
+	}
+
+	/** 관리자 삭제: 표시만 켠다. 이름·메시지·그림은 그대로라 표시만 끄면 복구된다 */
+	void markDeleted() {
+		deleted = true;
+	}
+
+	/** 보관 기간이 끝나 지움: 그림 파일 키·이름·메시지를 비운다. 지울 파일 키는 부르기 전에 꺼내 둔다 (CharacterService) */
+	void purge() {
+		name = null;
+		dialogue = null;
+		photoKey = null;
+		imageKey = null;
+		spriteKey = null;
+		spriteColumns = null;
+		spriteRows = null;
+		deleted = true;
 	}
 
 	/** 사진 고르기 화면의 동의를 기록한다. 필수 동의는 CharacterService 가 확인한 뒤에만 부른다 */
@@ -117,10 +135,6 @@ public class GuestCharacter {
 		failureReason = reason;
 	}
 
-	/** 관리자 숨김. 바뀌면 @PreUpdate 가 updatedAt 을 갱신해서, 하객 화면의 since 폴링이 알아채고 정원에서 뺀다 */
-	void setHidden(boolean value) {
-		hidden = value;
-	}
 
 	public int retriesLeft() {
 		return Math.max(0, MAX_RETRIES - retryCount);

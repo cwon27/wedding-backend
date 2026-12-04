@@ -8,6 +8,10 @@ type: Log
 
 ## 2026-12-04
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 15장 — 2027-05-01 에 관리자가 삭제한 캐릭터도 포트폴리오 비동의와 같이 소프트 삭제(`findPurgeTargets`). 근거: 사용자 요청.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·15장 — 보관 기간 삭제를 소프트 삭제로: 후보 행도 DELETE 하지 않고 그림 경로만 null (V13 로 null 허용). 근거: 사용자 요청.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·15장 — 관리자 삭제는 `deleted` 표시만(내용·파일 유지, 복구 가능), 2027-05-01 에는 포트폴리오 비동의 캐릭터만 내용·파일 삭제. 근거: 사용자 정정.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·15장 — 관리자 숨기기 → 삭제(`DELETE /api/admin/characters/{id}`, 내용을 지우고 `deleted` 흔적, V12), 보관 기간 2027-05-01 지나면 전체 삭제(`RetentionCleanup`). 근거: 사용자 결정.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·7·10장 — 캐릭터 만들기 동의: 필수(개인정보 수집·이용, 국외 이전)는 서버도 확인(`CONSENT_REQUIRED`), `V11` 로 `consented_at`·`portfolio_consent` 저장. 근거: 사용자 결정.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 7·8·10장 — 워커 동시 처리 3개(`CONCURRENCY`), 자리가 다 차면 새 만들기 거절(`GENERATION_BUSY`, `GET /api/characters/capacity`), 실패한 캐릭터의 사진 1시간 뒤 삭제(`FailedPhotoCleanup`). 근거: 사용자 결정.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — 생성 실패 기록에서 사진 Base64 제거(`ErrorSummary`), HTTP 클라이언트 로그 수준 INFO 고정. 근거: 사진은 개인정보라 로그·오류 기록에도 남으면 안 됨(사용자 요청).

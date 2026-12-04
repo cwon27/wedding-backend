@@ -19,6 +19,16 @@ public interface GuestCharacterRepository extends JpaRepository<GuestCharacter, 
 
 	Optional<GuestCharacter> findByGuestbookIdAndDeviceId(Long guestbookId, String deviceId);
 
+	/**
+	 * 보관 기간이 끝나면 지울 캐릭터 (RetentionCleanup): 포트폴리오 활용에 동의하지 않은 캐릭터 + 관리자가 삭제한 캐릭터.
+	 * 관리자가 삭제한 캐릭터는 포트폴리오에 동의했어도 다시 보일 일이 없어 같이 지운다. 이미 지운 캐릭터도 다시 걸리지만 비울 것이 없다
+	 */
+	@Query("""
+			select c from GuestCharacter c
+			where c.guestbookId = :guestbookId and (c.portfolioConsent = false or c.deleted = true)
+			""")
+	List<GuestCharacter> findPurgeTargets(Long guestbookId);
+
 	/** 실패한 뒤 오래 남아 있는 사진 (FailedPhotoCleanup) */
 	List<GuestCharacter> findByStatusAndPhotoKeyIsNotNullAndUpdatedAtBefore(CharacterStatus status, java.time.OffsetDateTime before);
 

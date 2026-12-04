@@ -11,7 +11,12 @@ public record AppProperties(
 		Cors cors,
 		Device device,
 		Admin admin,
-		Generation generation) {
+		Generation generation,
+		Retention retention) {
+
+	/** @param deleteAt 이 시각이 지나면 하객 캐릭터를 모두 지운다 (동의 문구의 보관 기간, RetentionCleanup) */
+	public record Retention(java.time.OffsetDateTime deleteAt) {
+	}
 
 	/** @param token 관리자 화면이 X-Admin-Token 헤더로 보내야 하는 값 (.env 의 ADMIN_TOKEN). 비어 있으면 관리자 API 를 막는다 */
 	public record Admin(String token) {

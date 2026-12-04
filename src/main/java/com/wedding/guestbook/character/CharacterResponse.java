@@ -15,7 +15,7 @@ public record CharacterResponse(
 		String status,
 		String imageUrl,
 		Sprite sprite,
-		boolean hidden,
+		boolean deleted,
 		OffsetDateTime createdAt) {
 
 	public record Sprite(String url, int columns, int rows) {
@@ -25,7 +25,7 @@ public record CharacterResponse(
 	}
 
 	public static CharacterResponse of(GuestCharacter c, StorageService storage) {
-		if (c.isHidden()) {
+		if (c.isDeleted()) {
 			// 하객 화면은 hidden 만 보고 정원에서 뺀다. 숨긴 이름·메시지·그림은 응답에 싣지 않는다 (개발자 도구로도 못 보게)
 			return new CharacterResponse(c.getId(), null, null, c.getStatus().name().toLowerCase(Locale.ROOT), null, null,
 					true, c.getCreatedAt());
@@ -44,7 +44,7 @@ public record CharacterResponse(
 				c.getStatus().name().toLowerCase(Locale.ROOT),
 				c.getImageKey() == null ? null : storage.publicUrl(c.getImageKey()),
 				sprite,
-				c.isHidden(),
+				c.isDeleted(),
 				c.getCreatedAt());
 	}
 }

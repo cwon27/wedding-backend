@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-04T10:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-04T14:00:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -196,6 +196,8 @@ create table guest_character (
 - `V9__gallery_photo_position.sql`: 갤러리 사진 순서 칸 (15장).
 - `V10__wedding_time_1050.sql`: 예식 시각 11:00 → 10:50 (관리자 화면에서 이미 바꿨으면 그대로)
 - `V11__character_consent.sql`: 동의 기록 — `consented_at`(필수 동의 시각, 예전 캐릭터는 null), `portfolio_consent`(선택 동의, 기본 false)
+- `V13__candidate_image_nullable.sql`: 보관 기간이 끝난 캐릭터를 소프트 삭제할 때 후보 행을 남기고 그림 경로만 비우려고 `character_candidate.image_key` 에 null 허용
+- `V12__hidden_to_deleted.sql`: 관리자 "숨기기" 를 "삭제" 로 바꾸면서 `hidden` 칸 이름을 `deleted` 로 (삭제 표시. 관리자 삭제는 내용을 남기고, 보관 기간이 끝난 포트폴리오 비동의 캐릭터는 내용까지 비운다)
 - `V5__remove_preset_characters.sql`: 기본 캐릭터를 없애서 `preset` 컬럼 삭제. V3 을 고치지 않고 새 파일로 되돌렸다 (위 규칙).
   V1 의 `regen_count` 줄을 지우는 대신 새 파일을 만든 이유가 위 규칙이다.
 - Supabase 의 "automatic RLS" 옵션이 public 스키마에 함수(`rls_auto_enable`)를 만들어 두어 Flyway 가 "비어 있지 않은 DB" 라며 멈췄다.
@@ -712,11 +714,13 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `GeminiSpriteSheetGeneratorTest` | 캐릭터 다음에 포즈 템플릿, 3:2 2K 요청, JPEG/PNG 형식 알아내기, 이미지 없음 = 재시도할 수 있는 오류, 프롬프트(상체 크기·도트·방향), 템플릿 없으면 시작 거부 |
 | `CharacterGenerationProcessorTest` | 빠진 칸만 다시 만들기, AI 원본 같이 저장, 머리 비율이 틀린 칸만 한 번 더(최대 2장), 걷기는 고른 후보의 AI 원본으로(없으면 후보 PNG), 성공한 장 보관, 일부 거절이면 있는 후보로 고르기, 모두 거절이면 거절 예외, 포기 시 처리, 원본 사진 삭제 시점 |
 | `GuestCharacterTest` | 다시 만들기 횟수(5), 실패 이유, 사진 떼어 내기 |
-| `CharacterServiceTest` | 사진만으로 만들기 시작, 필수 동의 없으면 `CONSENT_REQUIRED`(사진 저장 전), 동의 시각·포트폴리오 동의 저장, 포트폴리오는 선택, AI 작업 자리가 다 차면 `GENERATION_BUSY`, 사진 없으면 `PHOTO_REQUIRED`, 고를 때 이름·메시지 저장, 빈 이름·메시지 거절, 이름 10자·메시지 50자 경계(공백 제외), 만드는 중에도 저장된 후보부터 내려주기, 관리자 숨기기·되돌리기, 없는 캐릭터 404 |
+| `CharacterServiceTest` | 사진만으로 만들기 시작, 필수 동의 없으면 `CONSENT_REQUIRED`(사진 저장 전), 동의 시각·포트폴리오 동의 저장, 포트폴리오는 선택, AI 작업 자리가 다 차면 `GENERATION_BUSY`, 사진 없으면 `PHOTO_REQUIRED`, 고를 때 이름·메시지 저장, 빈 이름·메시지 거절, 이름 10자·메시지 50자 경계(공백 제외), 만드는 중에도 저장된 후보부터 내려주기, 관리자 삭제(표시만, 내용·파일 그대로), 만드는 중에도 삭제 가능, 관리자 목록에서 삭제한 것 빼기, 보관 기간 끝 포트폴리오 비동의·관리자 삭제 캐릭터를 소프트 삭제(행 유지, 이름·메시지·그림 경로 null, 후보 행도 유지) + 파일 삭제, 없는 캐릭터 404 |
 | `ImagePostProcessorTest` | 배경 제거, 자르기, 바닥 정렬, 외곽선 안쪽 색 보존, 갇힌 틈 둘레의 보라 빼기, 피부만 0.18 밝히기(머리·옷 그대로), 작은 이미지 확대 금지 |
 | `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 사진 다음에 몸통 템플릿·그림체 참고를 순서대로 보내는지, 프롬프트(얼굴 없는 몸통, 얼굴은 사진에서만, 꼬마 비율 45%, 사진 속 표정, 글자 금지), 참고 그림 없으면 시작 거부, 응답 해석, 이미지 없음 = 사진 거절, HTTP 오류는 재시도 대상, 키 누락 |
 | `DeviceIdFilterTest` | 쿠키 우선, 쿠키만 지웠으면 사본으로 같은 ID 되살리기, 형식이 틀린 사본 무시, 응답에 ID 싣기 |
-| `CharacterResponseTest` | 숨긴 캐릭터는 이름·메시지·그림을 빼고 내려주기 |
+| `CharacterResponseTest` | 삭제한 캐릭터는 이름·메시지·그림을 빼고 흔적만 내려주기 |
+| `RetentionCleanupTest` | 보관 기간 전에는 그대로, 지나면 지울 캐릭터의 파일 삭제 |
+| `PurgeTargetsQueryTest` | 지울 대상 조회문에 "포트폴리오 비동의 또는 관리자 삭제" 두 조건이 다 있는지 (실제 DB 테스트가 없어 문장만 확인) |
 | `GuestbookServiceTest` | 웨딩 사진 20장 상한, 사진 순서 저장·오래된 목록 거절·새 사진은 맨 뒤, 신랑·신부 멘트 공백 정리·빈 값은 null·100자까지 저장·초과 거절 |
 | `ErrorSummaryTest` | 오류 응답(HTTP 400 본문)·원인 예외에 섞인 사진 Base64 를 지우는지, 300자로 자르는지, 오류 종류·메시지는 남기는지 |
 | `GenerationWorkerTest` | 대기 작업이 많아도 동시에 3개까지만, 하나 끝나면 그 자리에 다음 작업, 대기 작업이 없으면 자리를 돌려줌 |
@@ -767,7 +771,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | Gemini 실제 호출 | 코드·테스트 완료. 크레딧 충전 후 실제 확인 필요 |
 | 걷기 애니메이션 (Gemini 6포즈) | 코드·테스트 완료, 로컬에서 실제 호출로 하객 1명 전체 흐름 확인 (2026-12-04). 운영 반영 전 |
 | 신랑·신부 캐릭터 | 정지 그림 + 대기 애니메이션 시트 완성 (`tools/character-art`). 하객 화면 단상 위에 표시 (프론트 `scene/couple.ts`) |
-| 관리자 API | 예식 정보, 갤러리, 현황, 캐릭터 숨기기 (15장) |
+| 관리자 API | 예식 정보, 갤러리, 현황, 캐릭터 삭제 (15장) |
 | 배포 (Railway), 저장소 (Cloudflare R2) | 미착수 / 지금은 로컬 폴더 |
 
 **알려진 약점**
@@ -836,8 +840,8 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 | `POST /api/admin/gallery` (multipart) | 관리자 | 사진 추가. 20장이 차면 409 `GALLERY_FULL` |
 | `DELETE /api/admin/gallery/{id}` | 관리자 | 사진 삭제 (파일도 지움) |
 | `PUT /api/admin/gallery/order` | 관리자 | 사진 순서 저장: `{ photoIds: [...] }` 보여 줄 순서대로 전부. 지금 사진들과 다르면 400 `INVALID_ORDER` |
-| `GET /api/admin/characters` | 관리자 | 하객 캐릭터 전부 (숨긴 것 포함, 최신순, 내용 그대로) |
-| `PATCH /api/admin/characters/{id}` `{hidden}` | 관리자 | 숨기기 / 다시 보이기 |
+| `GET /api/admin/characters` | 관리자 | 하객 캐릭터 (삭제한 것은 빼고, 최신순) |
+| `DELETE /api/admin/characters/{id}` | 관리자 | 삭제: 정원·방명록 목록에서 뺀다 (`deleted` 표시만, 내용은 남아 복구 가능) |
 
 - **계좌는 jsonb 한 칸**: 계좌 수가 정해져 있지 않아 `[{holder, bank, number}]` 목록을 `@JdbcTypeCode(SqlTypes.JSON)` 으로 저장한다.
   표를 따로 만들 만큼 따로 조회할 일이 없다.
@@ -849,10 +853,15 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 - **신랑·신부 말풍선 멘트 (V8)**: `groom_message`, `bride_message` 각 1개. 하객 화면이 기본 멘트와 번갈아 보여 준다.
   저장할 때 앞뒤 공백을 지우고, 비었으면 null(기본 멘트만), 100자(`MAX_COUPLE_MESSAGE_LENGTH`, 하객 메시지와 같은 상한)를 넘으면 400 `INVALID_INFO`. 처음엔 40자였다가 늘렸다 — V8 컬럼이 varchar(100) 이라 마이그레이션은 필요 없었다 (V8 파일의 "40자" 주석은 적용된 파일이라 고치지 않는다).
   컬럼은 varchar(100) 으로 여유 있게 두고 길이는 서비스가 검사한다 (상한을 바꿀 때 마이그레이션이 필요 없게).
-- **캐릭터 숨기기**: 부적절한 이름·메시지나 같은 사람의 중복 캐릭터를 정원에서 뺀다. 지우지 않아 되돌릴 수 있다.
-  값이 바뀌면 `@PreUpdate` 가 `updatedAt` 을 갱신해 하객 화면의 since 폴링(10초)이 알아챈다.
-  하객용 목록(`CharacterResponse.of`)은 숨긴 캐릭터의 이름·메시지·그림을 빼고 `hidden: true` 만 보낸다 (개발자 도구로도 못 보게). 관리자용은 `full`.
-  숨겨도 200명 상한에는 그대로 센다 — 숨기면 자리가 비는 식이면 도배하고 숨기기를 반복할 수 있다.
+- **캐릭터 삭제** (예전 "숨기기" 를 바꿈): 하객의 삭제 요청이나 부적절한 캐릭터에 쓴다. **삭제 표시(`deleted`)만 켜고 이름·메시지·그림 파일은 그대로 둔다**
+  — 나중에 복구해 달라고 하면 표시만 끄면 된다. 표시가 바뀌면 `@PreUpdate` 가 `updatedAt` 을 갱신해 다른 하객 화면도 since 폴링으로 10초 안에 정원에서 뺀다.
+  하객용 목록(`CharacterResponse.of`)은 삭제 표시만 `deleted: true` 로 내려주고 이름·메시지·그림은 빼서 보낸다 (개발자 도구로도 못 보게). 관리자 목록에서는 빠진다.
+  파일을 건드리지 않아서 만드는 중이어도 지울 수 있다. 기기는 그대로라 그 하객이 새로 만들 수는 없고, 하객 상한(200명)에도 센다.
+- **보관 기간 (`RetentionCleanup`)**: 동의 문구대로 `app.retention.delete-at`(2027-05-01 00:00 KST, 예식 4월 10일 뒤)이 지나면
+  **포트폴리오 활용에 동의하지 않은 캐릭터 + 관리자가 삭제한 캐릭터**(`findPurgeTargets`: `portfolioConsent = false or deleted = true`)의 그림 파일(후보·AI 원본·걷기 시트·남은 사진)을 저장소에서 지우고,
+  DB 는 **소프트 삭제**한다 (만드는 중인 것까지, `purgeExpired`). 관리자가 삭제한 캐릭터는 포트폴리오에 동의했어도 다시 보일 일이 없어 같이 지운다. 포트폴리오에 동의했고 삭제되지 않은 캐릭터만 남는다:
+  캐릭터·후보 행은 DELETE 하지 않고 남긴 채 이름·메시지·그림 경로를 null 로 비우고 `deleted` 를 켠다 (후보의 `image_key` 를 비우려고 V13 에서 null 을 허용했다).
+  동의한 캐릭터는 남긴다. 매시간 확인하고 이미 지운 뒤에는 지울 파일이 없다. 파일은 DB 트랜잭션이 끝난 뒤 지운다. 웨딩 갤러리 사진은 하객 정보가 아니라 지우지 않는다.
 - **갤러리 순서 (V9)**: `gallery_photo.position` (1부터). 하객 화면·관리자 모두 `position, id` 순으로 받는다. 새 사진은 맨 뒤(`max + 1`).
   V9 는 이미 올린 사진에 올린 순서(id)대로 1, 2, 3 … 을 매긴다. 순서 저장은 보낸 목록이 지금 사진들과 **정확히 같을 때만**(빠짐·추가·중복 없음) —
   다른 창에서 사진을 지우거나 올린 뒤의 오래된 목록으로 저장하면 자리가 꼬여서다. 바뀐 자리는 트랜잭션 끝에 변경 감지로 한꺼번에 저장된다.

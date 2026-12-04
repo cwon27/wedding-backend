@@ -48,6 +48,9 @@ app:
   admin:
     token: ${ADMIN_TOKEN:} # 관리자 화면 비밀 값. 비어 있으면 관리자 API 를 모두 막는다
 
+  retention:
+    # 이 시각이 지나면 하객 캐릭터·이름·메시지를 모두 지운다 (동의 문구의 보관 기간, 예식 2027-04-10 뒤). RetentionCleanup 이 매시간 확인
+    delete-at: "2027-05-01T00:00:00+09:00"
   generation:
     candidates: ${CANDIDATE_GENERATOR:fake} # 1단계 사진 → 후보: fake | gemini
     sprite: ${SPRITE_GENERATOR:fake} #         2단계 후보 → 걷기 시트: fake | gemini

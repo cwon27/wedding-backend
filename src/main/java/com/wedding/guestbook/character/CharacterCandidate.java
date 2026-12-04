@@ -39,4 +39,9 @@ public class CharacterCandidate {
 		this.slot = (short) slot;
 		this.imageKey = imageKey;
 	}
+
+	/** 보관 기간이 끝나 그림 파일을 지웠을 때: 행은 남기고(소프트 삭제) 그림 경로만 비운다 */
+	void clearImage() {
+		imageKey = null;
+	}
 }

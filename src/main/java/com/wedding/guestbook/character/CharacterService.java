@@ -3,7 +3,10 @@ package com.wedding.guestbook.character;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import java.util.UUID;
 
@@ -174,19 +177,67 @@ public class CharacterService {
 		return candidates.findByCharacterIdAndRoundOrderBySlot(character.getId(), CANDIDATE_ROUND);
 	}
 
-	/** 관리자: 캐릭터 숨기기 / 다시 보이기. 숨겨도 하객 상한(200명)에는 그대로 센다 (지웠다 다시 만드는 도배를 막으려고) */
+	/**
+	 * 관리자: 캐릭터 삭제. 삭제 표시(deleted)만 켜서 정원·방명록 목록에서 뺀다 (다른 하객 화면도 since 폴링으로 10초 안에 뺀다).
+	 * 이름·메시지·그림 파일은 그대로 둔다 — 나중에 복구해 달라고 하면 표시만 끄면 된다.
+	 * 파일을 건드리지 않아서 만드는 중이어도 지울 수 있다. 기기는 그대로라 그 하객이 새로 만들 수는 없다.
+	 */
 	@Transactional
-	public GuestCharacter setHidden(UUID characterId, boolean hidden) {
-		GuestCharacter character = characters.findById(characterId)
-				.orElseThrow(() -> ApiException.notFound("NO_CHARACTER", "캐릭터를 찾을 수 없어요."));
-		character.setHidden(hidden);
-		return character;
+	public void delete(UUID characterId) {
+		characters.findById(characterId)
+				.orElseThrow(() -> ApiException.notFound("NO_CHARACTER", "캐릭터를 찾을 수 없어요."))
+				.markDeleted();
 	}
 
-	/** 관리자: 이 방명록의 모든 캐릭터 (숨긴 것 포함, 최신순) */
+	/**
+	 * 보관 기간이 끝나면(RetentionCleanup) 포트폴리오 활용에 동의하지 않은 캐릭터와 관리자가 삭제한 캐릭터의 이름·메시지·그림 파일을 지운다 (만드는 중인 것까지).
+	 * 동의 문구: "포트폴리오 활용에 동의하지 않으면 캐릭터와 메시지는 2027년 5월 1일에 삭제돼요". 관리자가 삭제한 캐릭터는 동의했어도 다시 보일 일이 없어 같이 지운다.
+	 * 포트폴리오에 동의했고 삭제되지 않은 캐릭터만 남긴다.
+	 *
+	 * @return 지울 파일 키. 파일은 부른 쪽이 DB 트랜잭션이 끝난 뒤 지운다 (롤백됐는데 파일만 지워지면 되돌릴 수 없다)
+	 */
+	@Transactional
+	public List<String> purgeExpired() {
+		List<String> files = new ArrayList<>();
+		for (GuestCharacter character : characters.findPurgeTargets(guestbook().getId())) {
+			files.addAll(purge(character));
+		}
+		return files;
+	}
+
+	/**
+	 * 소프트 삭제: 캐릭터와 후보 행은 DELETE 하지 않고 남긴다. 파일 키를 모은 뒤(후보마다 AI 원본 "-source" 도)
+	 * 후보의 그림 경로와 캐릭터의 이름·메시지·그림 경로를 비우고 삭제 표시를 켠다. 실제 파일은 부른 쪽이 지운다
+	 */
+	private List<String> purge(GuestCharacter character) {
+		Set<String> files = new LinkedHashSet<>();
+		addIfPresent(files, character.getPhotoKey());
+		addIfPresent(files, character.getImageKey());
+		List<CharacterCandidate> saved = candidates.findByCharacterIdAndRoundOrderBySlot(character.getId(), CANDIDATE_ROUND);
+		for (CharacterCandidate candidate : saved) {
+			if (candidate.getImageKey() != null) {
+				files.add(candidate.getImageKey());
+				files.add(candidate.getImageKey().replace(".png", "-source"));
+			}
+			candidate.clearImage(); // 트랜잭션 안이라 바뀐 값은 끝날 때 UPDATE 로 저장된다 (변경 감지)
+		}
+		addIfPresent(files, character.getSpriteKey());
+		character.purge();
+		return List.copyOf(files);
+	}
+
+	private static void addIfPresent(Set<String> files, String key) {
+		if (key != null) {
+			files.add(key);
+		}
+	}
+
+	/** 관리자: 이 방명록의 캐릭터 (삭제한 것은 빼고, 최신순) */
 	@Transactional(readOnly = true)
 	public List<GuestCharacter> allForAdmin() {
-		return characters.findByGuestbookIdOrderByCreatedAtDesc(guestbook().getId());
+		return characters.findByGuestbookIdOrderByCreatedAtDesc(guestbook().getId()).stream()
+				.filter(c -> !c.isDeleted())
+				.toList();
 	}
 
 	/** 대기 순번. 대기 중이면 1부터, 생성 중이면 0, 그 외는 null */

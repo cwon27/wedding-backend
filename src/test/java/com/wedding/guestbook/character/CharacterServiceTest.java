@@ -217,29 +217,96 @@ class CharacterServiceTest {
 		assertThat(service.currentCandidates(character)).isEmpty();
 	}
 
-	/** 이 기기에 이미 있는 캐릭터 (상태만 원하는 값으로) */
 	@Test
-	void 관리자가_숨기거나_다시_보이게_할_수_있다() {
-		GuestCharacter character = existing(CharacterStatus.COMPLETE);
+	void 관리자가_삭제하면_표시만_켜고_내용과_파일은_그대로_둔다() {
+		// 정원·방명록 목록에서만 빠진다. 나중에 복구해 달라고 하면 표시만 끄면 된다
+		GuestCharacter character = finished();
 		when(characters.findById(character.getId())).thenReturn(Optional.of(character));
 
-		service.setHidden(character.getId(), true);
-		assertThat(character.isHidden()).isTrue();
+		service.delete(character.getId());
 
-		service.setHidden(character.getId(), false);
-		assertThat(character.isHidden()).isFalse();
+		assertThat(character.isDeleted()).isTrue();
+		assertThat(character.getName()).isEqualTo("하객");
+		assertThat(character.getDialogue()).isEqualTo("축하해요");
+		assertThat(character.getSpriteKey()).isEqualTo("characters/x/sprite.png");
+		assertThat(character.getDeviceId()).isEqualTo(DEVICE);
+		verify(storage, never()).delete(any());
+		verify(candidates, never()).deleteAll(any());
 	}
 
 	@Test
-	void 없는_캐릭터를_숨기면_404() {
+	void 만드는_중에도_삭제할_수_있다() {
+		// 파일을 지우지 않으니 작업이 끝나며 저장하는 파일과 부딪힐 일이 없다
+		GuestCharacter character = existing(CharacterStatus.PENDING_SPRITE);
+		when(characters.findById(character.getId())).thenReturn(Optional.of(character));
+
+		service.delete(character.getId());
+
+		assertThat(character.isDeleted()).isTrue();
+	}
+
+	@Test
+	void 없는_캐릭터를_삭제하면_404() {
 		java.util.UUID unknown = java.util.UUID.randomUUID();
 		when(characters.findById(unknown)).thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> service.setHidden(unknown, true))
+		assertThatThrownBy(() -> service.delete(unknown))
 				.isInstanceOf(ApiException.class)
 				.hasFieldOrPropertyWithValue("code", "NO_CHARACTER");
 	}
 
+	@Test
+	void 관리자_목록에는_삭제한_캐릭터가_없다() {
+		GuestCharacter kept = finished();
+		GuestCharacter deleted = finished();
+		ReflectionTestUtils.setField(deleted, "deleted", true);
+		when(characters.findByGuestbookIdOrderByCreatedAtDesc(1L)).thenReturn(List.of(kept, deleted));
+
+		assertThat(service.allForAdmin()).containsExactly(kept);
+	}
+
+	@Test
+	void 보관_기간이_끝나면_포트폴리오_비동의와_관리자가_삭제한_캐릭터의_내용과_파일을_지운다() {
+		// 동의 문구: 포트폴리오 활용에 동의하지 않으면 캐릭터와 메시지는 2027년 5월 1일에 삭제된다.
+		// 관리자가 삭제한 캐릭터는 포트폴리오에 동의했어도 다시 보일 일이 없어 같이 지운다. 이 둘만 조회한다(findPurgeTargets)
+		GuestCharacter done = finished();
+		GuestCharacter making = existing(CharacterStatus.PENDING_CANDIDATES);
+		making.attachPhoto("characters/y/photo.jpg");
+		when(characters.findPurgeTargets(1L)).thenReturn(List.of(done, making));
+
+		List<String> files = service.purgeExpired();
+
+		// 파일은 부른 쪽이 DB 트랜잭션이 끝난 뒤 지운다. 후보마다 AI 원본(-source)도 같이
+		assertThat(files).containsExactlyInAnyOrder("characters/x/candidates/0-0.png", "characters/x/candidates/0-0-source",
+				"characters/x/sprite.png", "characters/y/photo.jpg");
+		for (GuestCharacter c : List.of(done, making)) {
+			assertThat(c.isDeleted()).isTrue();
+			assertThat(c.getName()).isNull();
+			assertThat(c.getDialogue()).isNull();
+			assertThat(c.getImageKey()).isNull();
+			assertThat(c.getSpriteKey()).isNull();
+			assertThat(c.getPhotoKey()).isNull();
+		}
+		// 행은 DELETE 하지 않고(소프트 삭제) 후보 행도 남긴다. 그림 경로만 비운다
+		verify(candidates, never()).deleteAll(any());
+		CharacterCandidate candidate = candidates.findByCharacterIdAndRoundOrderBySlot(done.getId(), (short) 0).getFirst();
+		assertThat(candidate.getImageKey()).isNull();
+	}
+
+	/** 다 만든 캐릭터: 후보 0번을 골라 걷기 시트까지 있다 */
+	private GuestCharacter finished() {
+		GuestCharacter character = GuestCharacter.create(1L, DEVICE);
+		ReflectionTestUtils.setField(character, "status", CharacterStatus.COMPLETE);
+		ReflectionTestUtils.setField(character, "name", "하객");
+		ReflectionTestUtils.setField(character, "dialogue", "축하해요");
+		ReflectionTestUtils.setField(character, "imageKey", "characters/x/candidates/0-0.png");
+		ReflectionTestUtils.setField(character, "spriteKey", "characters/x/sprite.png");
+		when(candidates.findByCharacterIdAndRoundOrderBySlot(eq(character.getId()), anyShort()))
+				.thenReturn(List.of(new CharacterCandidate(character.getId(), 0, 0, "characters/x/candidates/0-0.png")));
+		return character;
+	}
+
+	/** 이 기기에 이미 있는 캐릭터 (상태만 원하는 값으로) */
 	private GuestCharacter existing(CharacterStatus status) {
 		GuestCharacter character = GuestCharacter.create(1L, DEVICE);
 		ReflectionTestUtils.setField(character, "status", status); // 상태 전이는 다른 테스트가 확인한다
