@@ -2,7 +2,7 @@ package com.wedding.guestbook.storage;
 
 /**
  * 하객 사진, 생성된 캐릭터 이미지 저장소.
- * 개발: 로컬 폴더 (LocalStorageService) / 배포: S3 (나중에 S3StorageService 추가)
+ * 지금: 로컬 폴더 (LocalStorageService, 운영은 Railway 볼륨) / 다음: Cloudflare R2
  */
 public interface StorageService {
 

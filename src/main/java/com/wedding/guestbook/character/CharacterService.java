@@ -217,7 +217,7 @@ public class CharacterService {
 		for (CharacterCandidate candidate : saved) {
 			if (candidate.getImageKey() != null) {
 				files.add(candidate.getImageKey());
-				files.add(candidate.getImageKey().replace(".png", "-source"));
+				files.add(CharacterGenerationProcessor.sourceKey(candidate.getImageKey()));
 			}
 			candidate.clearImage(); // 트랜잭션 안이라 바뀐 값은 끝날 때 UPDATE 로 저장된다 (변경 감지)
 		}

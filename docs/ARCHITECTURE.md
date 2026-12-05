@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-04T17:00:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-05T07:40:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -65,7 +65,7 @@ sources:
         │              │              │
    Supabase DB    이미지 저장소      AI 서비스
    (PostgreSQL)   (지금: 로컬 폴더    (Gemini: 후보, 걷기)
-                   나중: S3)
+                   다음: R2)
 ```
 
 **핵심 설계**: AI 이미지 생성은 수십 초가 걸린다. 하객 요청을 그동안 붙잡지 않도록
@@ -536,7 +536,8 @@ else throw new IllegalStateException(...);                               // 워�
 
 **AI 원본 보관**: 후보마다 192px 로 줄이기 전의 AI 원본(1024px JPEG)을 `…/candidates/0-{slot}-source` 에 같이 저장한다.
 걷기 시트를 만들 때 이 원본을 AI 에 보낸다 — 192px 후보를 보내면 도트가 흐린 그림을 보고 그려서 걷기도 흐렸다.
-DB 칸을 늘리지 않으려고 후보 키에서 이름 규칙(`.png` → `-source`)으로 찾고, 이 기능 전에 만든 후보처럼 원본이 없으면 후보 PNG 를 보낸다.
+DB 칸을 늘리지 않으려고 후보 키에서 이름 규칙(확장자 → `-source`, `CharacterGenerationProcessor.sourceKey`)으로 찾고, 이 기능 전에 만든 후보처럼 원본이 없으면 후보 그림을 보낸다.
+확장자는 따지지 않는다 — 지금 후보는 `.webp`, WebP 전에 만든 후보는 `.png` 라 둘 다 같은 `0-0-source` 를 찾아야 한다 (5월 1일 정리도 같은 함수로 원본을 지운다).
 사진이 아니라 AI 가 그린 캐릭터라 원본 사진처럼 지우지 않는다.
 
 **원본 사진은 다시 시도에 필요한 동안만 둔다** (개인정보).
@@ -684,17 +685,25 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
      하객 화면은 시트가 오른쪽을 본다고 보고 왼쪽으로 걸을 때만 뒤집는다 — 방향이 틀리면 뒷걸음질처럼 보인다.
    - **배치**: `WALK_LAYOUT = {0,1,5,2, 3,2,0,4, 1,5,2,3}` (사용자가 예시 걸음을 보며 정한 순서). 머리 가운데를 칸 가운데에, 발을 칸 바닥에.
      넓게 벌린 다리가 옆 칸으로 넘어가지 않게 칸 밖은 잘라 그린다. 하객 화면은 0번 칸(정지)에서 1~2초 서 있다가 1번 칸부터 걷는다.
+8. **무손실 WebP 로 저장 (`WebpEncoder`)**: 후처리는 PNG 를 돌려주고, 처리기가 저장할 때 무손실 WebP 로 바꾼다 (`candidates/0-0.webp`, `sprite.webp`, `image/webp`).
+   하객 화면은 정원의 모든 캐릭터 시트를 내려받아서 파일 크기가 곧 첫 로딩 시간이다. 실제 Gemini 걷기 시트(768x576)로 재 보니 PNG 약 400KB → WebP 약 135KB(1/3),
+   후보(192px)는 약 35KB → 20KB, 픽셀은 하나도 바뀌지 않았다. 하객 200명이면 걷기 시트만 약 80MB → 27MB.
+   - 손실 압축은 쓰지 않는다: 도트 경계와 반투명 가장자리에 얼룩이 생긴다.
+   - Java 기본 `ImageIO` 는 WebP 를 못 써서 `webp-imageio`(libwebp 네이티브를 jar 에 포함: Linux x86_64 = Railway, Windows x64 = 개발 PC)를 쓴다.
+     이 라이브러리가 `ImageIO` 에 WebP **읽기**도 붙여서, 걷기 시트를 만들 때 WebP 후보를 다시 읽는 곳(방향 비교 등)은 고칠 필요가 없었다.
+   - AI 원본(`-source`)은 바꾸지 않는다: AI 에 다시 보내는 파일이라 받은 그대로(JPEG) 둔다.
+   - 이미 PNG 로 저장된 예전 캐릭터는 그대로 둔다 (키가 DB 에 있어서 PNG 주소로 계속 내려간다).
 
 ---
 
 ## 9. 저장소와 오류 처리
 
 **StorageService**: 파일 저장을 인터페이스로 감쌌다. 지금은 `LocalStorageService` 가 `storage/` 폴더에 저장하고 `/files/...` 로 내려준다.
-배포할 때 `S3StorageService` 를 만들어 갈아끼운다. 주소는 상대 경로(`/files/...`)라 프론트 개발 서버의 프록시를 그대로 탄다.
+다음 단계에서 Cloudflare R2 구현(`R2StorageService`)을 만들어 갈아끼운다 — 한국 가까운 CDN 으로 내려주고, 예식 뒤 백엔드를 내려도 그림이 남게. 주소는 상대 경로(`/files/...`)라 프론트 개발 서버의 프록시를 그대로 탄다.
 **캐시**: 갤러리 사진(`/files/gallery/**`)은 **Vercel CDN(서울)만 1년 보관**하고(`GalleryCdnCacheFilter` 가 `Vercel-CDN-Cache-Control: max-age=31536000`),
 하객 브라우저에는 `Cache-Control: no-store` (`LocalStorageService.GALLERY_BROWSER_CACHE`) — 웨딩 사진이 하객 폰에 남지 않게. `Vercel-CDN-Cache-Control` 은 Vercel 만 읽고 브라우저에 넘기지 않는다.
 운영에서 하객 → Vercel 서울 → Railway 싱가포르를 매번 왕복하면 530KB 사진 한 장이 1.7~3초 걸렸다 (Railway 직접은 0.5초).
-사진마다 새 UUID 키라 같은 주소의 내용이 바뀌지 않아 오래 보관해도 안전하다. 캐릭터 파일(`characters/**`)은 다시 만들기 때 같은 키(`sprite.png`, 후보 칸)에 덮어써서 보관하지 않는다.
+사진마다 새 UUID 키라 같은 주소의 내용이 바뀌지 않아 오래 보관해도 안전하다. 캐릭터 파일(`characters/**`)은 다시 만들기 때 같은 키(`sprite.webp`, 후보 칸)에 덮어써서 보관하지 않는다 (R2 로 옮길 때 만들 때마다 새 키로 바꿀 예정).
 
 **오류 응답**: `ApiException(상태코드, 코드, 메시지)` 를 던지면 `ApiExceptionHandler`(`@RestControllerAdvice`)가 같은 모양으로 응답한다.
 
@@ -714,9 +723,10 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `FakeImageGeneratorTest` | 가짜 후보가 64px 꼬마 비율(비율 검사 통과)인지, 가짜 걷기가 3x2 한 장이라 같은 후처리로 12칸 시트가 되는지 |
 | `WalkSheetTest` | 칸마다 크기·다리 길이·방향을 섞은 가짜 6포즈로: 배치표 순서, 모든 칸이 후보와 같은 키·같은 머리 폭·발이 바닥, 모두 오른쪽 보기, 작은 보라 틈 제거, 머리 비율로 길쭉한 후보 알아보기 |
 | `GeminiSpriteSheetGeneratorTest` | 캐릭터 다음에 포즈 템플릿, 3:2 2K 요청, JPEG/PNG 형식 알아내기, 이미지 없음 = 재시도할 수 있는 오류, 프롬프트(상체 크기·도트·방향), 템플릿 없으면 시작 거부 |
-| `CharacterGenerationProcessorTest` | 빠진 칸만 다시 만들기, AI 원본 같이 저장, 머리 비율이 틀린 칸만 한 번 더(최대 2장), 걷기는 고른 후보의 AI 원본으로(없으면 후보 PNG), 성공한 장 보관, 일부 거절이면 있는 후보로 고르기, 모두 거절이면 거절 예외, 포기 시 처리, 원본 사진 삭제 시점 |
+| `CharacterGenerationProcessorTest` | 빠진 칸만 다시 만들기, AI 원본 같이 저장, 머리 비율이 틀린 칸만 한 번 더(최대 2장), 걷기는 고른 후보의 AI 원본으로(없으면 후보 그림), 후보·걷기 시트를 무손실 WebP(`image/webp`)로 저장, PNG 로 저장된 예전 후보도 AI 원본을 찾음, 원본 키는 확장자와 상관없이, 성공한 장 보관, 일부 거절이면 있는 후보로 고르기, 모두 거절이면 거절 예외, 포기 시 처리, 원본 사진 삭제 시점 |
 | `GuestCharacterTest` | 다시 만들기 횟수(5), 실패 이유, 사진 떼어 내기 |
 | `CharacterServiceTest` | 사진만으로 만들기 시작, 필수 동의 없으면 `CONSENT_REQUIRED`(사진 저장 전), 동의 시각·포트폴리오 동의 저장, 포트폴리오는 선택, AI 작업 자리가 다 차면 `GENERATION_BUSY`, 사진 없으면 `PHOTO_REQUIRED`, 고를 때 이름·메시지 저장, 빈 이름·메시지 거절, 이름 10자·메시지 50자 경계(공백 제외), 만드는 중에도 저장된 후보부터 내려주기, 관리자 삭제(표시만, 내용·파일 그대로), 만드는 중에도 삭제 가능, 관리자 목록에서 삭제한 것 빼기, 보관 기간 끝 포트폴리오 비동의·관리자 삭제 캐릭터를 소프트 삭제(행 유지, 이름·메시지·그림 경로 null, 후보 행도 유지) + 파일 삭제, 없는 캐릭터 404 |
+| `WebpEncoderTest` | PNG → WebP 파일(RIFF/WEBP 머리), 무손실이라 투명도까지 픽셀이 그대로, 이미지가 아니면 예외 |
 | `ImagePostProcessorTest` | 배경 제거, 자르기, 바닥 정렬, 외곽선 안쪽 색 보존, 갇힌 틈 둘레의 보라 빼기, 피부만 0.18 밝히기(머리·옷 그대로), 작은 이미지 확대 금지 |
 | `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 사진 다음에 몸통 템플릿·그림체 참고를 순서대로 보내는지, 프롬프트(얼굴 없는 몸통, 얼굴은 사진에서만, 꼬마 비율 45%, 사진 속 표정, 글자 금지), 참고 그림 없으면 시작 거부, 응답 해석, 이미지 없음 = 사진 거절, HTTP 오류는 재시도 대상, 키 누락 |
 | `DeviceIdFilterTest` | 쿠키 우선, 쿠키만 지웠으면 사본으로 같은 ID 되살리기, 형식이 틀린 사본 무시, 응답에 ID 싣기 |
@@ -774,7 +784,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | 캐릭터 만들기 (Gemini 후보 1장 + 걷기 6포즈) | develop 에서 개발·테스트 중. 운영 반영 때 Railway 에 `CANDIDATE_GENERATOR=gemini`, `SPRITE_GENERATOR=gemini` 필요 |
 | 신랑·신부 캐릭터 | 정지 그림 + 대기 애니메이션 시트 (`tools/character-art`). 새로 뽑아 봤지만 지금 그림을 유지하기로 했다 |
 | 관리자 API | 예식 정보, 갤러리, 현황, 캐릭터 삭제 (15장) |
-| 저장소 | Railway 볼륨의 로컬 폴더 (R2 로 옮기지 않음) |
+| 저장소 | 지금은 Railway 볼륨의 로컬 폴더. 다음 단계로 Cloudflare R2 로 옮긴다 (CDN, 예식 뒤 백엔드를 내려도 그림 유지). 캐릭터 그림은 무손실 WebP |
 | 예식 뒤 | 2027-05-01 정리(`RetentionCleanup`) 후 남은 방명록을 JSON 으로 내보내 프론트에 정적으로 띄우고 백엔드는 내릴 계획 |
 
 **알려진 약점**

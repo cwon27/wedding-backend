@@ -24,6 +24,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.flywaydb:flyway-database-postgresql'
+	implementation 'com.github.usefulness:webp-imageio:0.11.0' // 캐릭터 그림을 무손실 WebP 로 저장 (ImageIO 에 WebP 읽기·쓰기 추가, libwebp 네이티브 포함)
 	compileOnly 'org.projectlombok:lombok'
 	runtimeOnly 'org.postgresql:postgresql'
 	annotationProcessor 'org.projectlombok:lombok'

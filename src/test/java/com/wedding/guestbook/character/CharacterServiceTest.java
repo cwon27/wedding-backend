@@ -228,7 +228,7 @@ class CharacterServiceTest {
 		assertThat(character.isDeleted()).isTrue();
 		assertThat(character.getName()).isEqualTo("하객");
 		assertThat(character.getDialogue()).isEqualTo("축하해요");
-		assertThat(character.getSpriteKey()).isEqualTo("characters/x/sprite.png");
+		assertThat(character.getSpriteKey()).isEqualTo("characters/x/sprite.webp");
 		assertThat(character.getDeviceId()).isEqualTo(DEVICE);
 		verify(storage, never()).delete(any());
 		verify(candidates, never()).deleteAll(any());
@@ -277,8 +277,8 @@ class CharacterServiceTest {
 		List<String> files = service.purgeExpired();
 
 		// 파일은 부른 쪽이 DB 트랜잭션이 끝난 뒤 지운다. 후보마다 AI 원본(-source)도 같이
-		assertThat(files).containsExactlyInAnyOrder("characters/x/candidates/0-0.png", "characters/x/candidates/0-0-source",
-				"characters/x/sprite.png", "characters/y/photo.jpg");
+		assertThat(files).containsExactlyInAnyOrder("characters/x/candidates/0-0.webp", "characters/x/candidates/0-0-source",
+				"characters/x/sprite.webp", "characters/y/photo.jpg");
 		for (GuestCharacter c : List.of(done, making)) {
 			assertThat(c.isDeleted()).isTrue();
 			assertThat(c.getName()).isNull();
@@ -299,10 +299,10 @@ class CharacterServiceTest {
 		ReflectionTestUtils.setField(character, "status", CharacterStatus.COMPLETE);
 		ReflectionTestUtils.setField(character, "name", "하객");
 		ReflectionTestUtils.setField(character, "dialogue", "축하해요");
-		ReflectionTestUtils.setField(character, "imageKey", "characters/x/candidates/0-0.png");
-		ReflectionTestUtils.setField(character, "spriteKey", "characters/x/sprite.png");
+		ReflectionTestUtils.setField(character, "imageKey", "characters/x/candidates/0-0.webp");
+		ReflectionTestUtils.setField(character, "spriteKey", "characters/x/sprite.webp");
 		when(candidates.findByCharacterIdAndRoundOrderBySlot(eq(character.getId()), anyShort()))
-				.thenReturn(List.of(new CharacterCandidate(character.getId(), 0, 0, "characters/x/candidates/0-0.png")));
+				.thenReturn(List.of(new CharacterCandidate(character.getId(), 0, 0, "characters/x/candidates/0-0.webp")));
 		return character;
 	}
 

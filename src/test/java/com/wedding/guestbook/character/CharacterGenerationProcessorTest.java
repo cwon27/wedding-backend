@@ -212,7 +212,7 @@ class CharacterGenerationProcessorTest {
 	}
 
 	private byte[] saved() {
-		return storage.files.get("characters/%s/candidates/0-0.png".formatted(character.getId()));
+		return storage.files.get("characters/%s/candidates/0-0.webp".formatted(character.getId()));
 	}
 
 	@Test
@@ -230,6 +230,52 @@ class CharacterGenerationProcessorTest {
 	}
 
 	@Test
+	void 후보는_무손실_WebP_로_저장한다() {
+		processor.generateCandidates(character.getId());
+
+		String key = "characters/%s/candidates/0-0.webp".formatted(character.getId());
+		assertThat(storage.contentTypes.get(key)).isEqualTo("image/webp");
+		assertThat(isWebp(storage.files.get(key))).isTrue();
+		assertThat(savedCandidates.getFirst().getImageKey()).isEqualTo(key);
+	}
+
+	@Test
+	void 걷기_시트는_무손실_WebP_로_저장한다() {
+		chose(0, null);
+
+		processor.generateSpriteSheet(character.getId());
+
+		assertThat(character.getSpriteKey()).isEqualTo("characters/%s/sprite.webp".formatted(character.getId()));
+		assertThat(storage.contentTypes.get(character.getSpriteKey())).isEqualTo("image/webp");
+		assertThat(isWebp(storage.files.get(character.getSpriteKey()))).isTrue();
+	}
+
+	@Test
+	void PNG_로_저장된_예전_후보도_AI_원본을_찾아_걷기_시트를_만든다() {
+		byte[] source = new FakeImageGenerator().generateCandidate(new byte[0], "image/jpeg", 1);
+		chose(1, source, "png");
+
+		processor.generateSpriteSheet(character.getId());
+
+		assertThat(spriteGenerator.input).isEqualTo(source);
+		assertThat(character.getStatus()).isEqualTo(CharacterStatus.COMPLETE);
+	}
+
+	@Test
+	void AI_원본_키는_확장자와_상관없이_후보_키에서_만든다() {
+		assertThat(CharacterGenerationProcessor.sourceKey("characters/x/candidates/0-0.webp")).isEqualTo("characters/x/candidates/0-0-source");
+		assertThat(CharacterGenerationProcessor.sourceKey("characters/x/candidates/0-0.png")).isEqualTo("characters/x/candidates/0-0-source");
+		// 폴더 이름의 점은 확장자가 아니다
+		assertThat(CharacterGenerationProcessor.sourceKey("characters/a.b/candidates/0-0")).isEqualTo("characters/a.b/candidates/0-0-source");
+	}
+
+	private static boolean isWebp(byte[] file) {
+		return file != null && file.length > 12
+				&& new String(file, 0, 4, java.nio.charset.StandardCharsets.US_ASCII).equals("RIFF")
+				&& new String(file, 8, 4, java.nio.charset.StandardCharsets.US_ASCII).equals("WEBP");
+	}
+
+	@Test
 	void 원본이_없는_예전_캐릭터는_후보_그림으로_걷기_시트를_만든다() {
 		byte[] candidate = chose(1, null);
 
@@ -241,11 +287,16 @@ class CharacterGenerationProcessorTest {
 
 	/** slot 번 후보를 고른 상태로 만든다 (원본이 null 이면 원본 없이). 저장한 후보 그림을 돌려준다 */
 	private byte[] chose(int slot, byte[] source) {
-		String key = "characters/%s/candidates/0-%d.png".formatted(character.getId(), slot);
+		return chose(slot, source, "webp");
+	}
+
+	/** extension: 지금 저장 형식은 webp, 이 기능 전에 만든 후보는 png */
+	private byte[] chose(int slot, byte[] source, String extension) {
+		String key = "characters/%s/candidates/0-%d.%s".formatted(character.getId(), slot, extension);
 		byte[] candidate = new ImagePostProcessor().candidate(new FakeImageGenerator().generateCandidate(new byte[0], "image/jpeg", slot));
 		storage.put(key, candidate, "image/png");
 		if (source != null) {
-			storage.put(key.replace(".png", "-source"), source, "image/png");
+			storage.put(key.replace("." + extension, "-source"), source, "image/jpeg");
 		}
 		ReflectionTestUtils.setField(character, "imageKey", key);
 		ReflectionTestUtils.setField(character, "status", CharacterStatus.PENDING_SPRITE);
@@ -319,10 +370,12 @@ class CharacterGenerationProcessorTest {
 
 	private static class MemoryStorage implements StorageService {
 		final Map<String, byte[]> files = new ConcurrentHashMap<>();
+		final Map<String, String> contentTypes = new ConcurrentHashMap<>();
 
 		@Override
 		public void put(String key, byte[] content, String contentType) {
 			files.put(key, content);
+			contentTypes.put(key, contentType);
 		}
 
 		@Override
