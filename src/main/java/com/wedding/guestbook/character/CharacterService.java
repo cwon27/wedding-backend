@@ -84,7 +84,7 @@ public class CharacterService {
 
 		GuestCharacter character = GuestCharacter.create(guestbook.getId(), deviceId);
 		character.agree(consent.portfolio());
-		String photoKey = "characters/%s/photo.%s".formatted(character.getId(), extension);
+		String photoKey = StorageService.PRIVATE_PREFIX + "characters/%s/photo.%s".formatted(character.getId(), extension); // 원본 사진은 비공개
 		storage.put(photoKey, bytes(photo), photo.getContentType());
 		character.attachPhoto(photoKey);
 
@@ -130,7 +130,7 @@ public class CharacterService {
 		if (newPhoto) {
 			// 다른 사진이면 이전 사진으로 만든 후보는 섞이면 안 되니 지우고 처음부터
 			candidates.deleteRound(id, CANDIDATE_ROUND);
-			String photoKey = "characters/%s/photo-%d.%s".formatted(id, System.currentTimeMillis(), extension);
+			String photoKey = StorageService.PRIVATE_PREFIX + "characters/%s/photo-%d.%s".formatted(id, System.currentTimeMillis(), extension);
 			storage.put(photoKey, bytes(photo), photo.getContentType());
 			load(id).attachPhoto(photoKey);
 			if (oldPhotoKey != null && !oldPhotoKey.equals(photoKey)) {

@@ -12,10 +12,12 @@ This file provides guidance to Claude Code when working with code in this reposi
   캐릭터 만들기는 develop 에서 개발·테스트 중이고 운영에서는 아직 잠겨 있다 (프론트 `VITE_CHARACTER_CREATION`).
   로컬은 `.env` 의 생성기 설정을 따르고, 실제 AI 로 시험할 때는 `CANDIDATE_GENERATOR=gemini SPRITE_GENERATOR=gemini` 로 띄운다 (1명 약 $0.09).
 - 개인정보: 원본 사진은 캐릭터를 만든 직후 지운다(실패하면 1시간 뒤). 로그·오류 기록에 사진 Base64 를 남기지 않는다(`ErrorSummary`).
+  원본 사진·AI 원본은 `private/` 키 — 공개 주소를 만들지 않는다 (R2 는 비공개 버킷, 로컬은 `/files` 404).
   관리자 삭제는 `deleted` 표시만(복구 가능), 2027-05-01 에는 포트폴리오 비동의·관리자 삭제 캐릭터를 소프트 삭제(`RetentionCleanup`).
 - 예식 뒤 계획: 5월 1일 정리 후 남은 방명록을 JSON 으로 내보내 프론트에 정적으로 띄우고 백엔드 서버(유료)는 내린다.
 - 새 기능의 본보기: `character/` (Controller → Service → Repository, 조건부 UPDATE, `ApiException`)와
   `generation/` (대기열 + 워커 + 생성기 인터페이스).
+- 저장소: `.env` 의 `STORAGE` (`local` = `./storage` 폴더 | `r2` = Cloudflare R2). 운영은 아직 `local`(Railway 볼륨).
 - 구조와 동작 설명: @docs/ARCHITECTURE.md
 
 ## Commands

@@ -111,10 +111,26 @@ public class CharacterGenerationProcessor {
 		byte[] poses = spriteSheetGenerator.generateSpriteSheet(source != null ? source : candidate);
 		byte[] sheet = postProcessor.spriteSheet(poses, candidate);
 
-		String key = "characters/%s/sprite.webp".formatted(characterId);
+		String key = "characters/%s/sprite-%s.webp".formatted(characterId, uniqueSuffix());
 		storage.put(key, WebpEncoder.lossless(sheet), WebpEncoder.MIME_TYPE);
-		tx.executeWithoutResult(status -> load(characterId)
-				.spriteReady(key, ImagePostProcessor.SPRITE_COLUMNS, ImagePostProcessor.SPRITE_ROWS));
+		String previous = tx.execute(status -> {
+			GuestCharacter saved = load(characterId);
+			String old = saved.getSpriteKey();
+			saved.spriteReady(key, ImagePostProcessor.SPRITE_COLUMNS, ImagePostProcessor.SPRITE_ROWS);
+			return old;
+		});
+		// 만들 때마다 새 이름이라 예전 시트는 따로 지운다 (DB 가 새 키를 가리킨 뒤에)
+		if (previous != null && !previous.equals(key)) {
+			deleteFile(previous);
+		}
+	}
+
+	/**
+	 * 파일 이름에 붙이는 무작위 8글자. 같은 주소의 내용이 절대 바뀌지 않게 해서 CDN·브라우저가 오래 보관해도
+	 * 예전 그림이 나오지 않는다 (R2StorageService.LONG_CACHE)
+	 */
+	private static String uniqueSuffix() {
+		return UUID.randomUUID().toString().substring(0, 8);
 	}
 
 	/**
@@ -135,7 +151,7 @@ public class CharacterGenerationProcessor {
 			// 거절된 사진은 다시 쓸 일이 없다. 일시적 오류면 같은 사진으로 다시 시도할 수 있게 남긴다
 			return reason == FailureReason.PHOTO_REJECTED ? character.detachPhoto() : null;
 		});
-		deletePhoto(photoToDelete);
+		deleteFile(photoToDelete);
 	}
 
 	/**
@@ -161,7 +177,7 @@ public class CharacterGenerationProcessor {
 				// 다시 만들기가 실패해도 처음 것은 이미 돈을 들였으니 그대로 쓴다
 			}
 		}
-		String key = "characters/%s/candidates/%d-%d.webp".formatted(characterId, ROUND, slot);
+		String key = "characters/%s/candidates/%d-%d-%s.webp".formatted(characterId, ROUND, slot, uniqueSuffix());
 		storage.put(key, WebpEncoder.lossless(image), WebpEncoder.MIME_TYPE);
 		// 걷기 시트를 만들 때 쓸 AI 원본 (1024px). 개인 사진이 아니라 AI 가 그린 캐릭터라 원본 사진처럼 지울 필요는 없다
 		storage.put(sourceKey(key), source, "application/octet-stream");
@@ -174,13 +190,14 @@ public class CharacterGenerationProcessor {
 
 	/**
 	 * 후보 그림 키 → 그 후보의 AI 원본 키. DB 에 칸을 늘리지 않으려고 이름 규칙(확장자 → "-source")으로 찾는다.
-	 * 확장자와 상관없이 떼어 낸다 — 후보는 지금 .webp 지만 WebP 전에 만든 후보는 .png 다
+	 * 확장자와 상관없이 떼어 낸다 — 후보는 지금 .webp 지만 WebP 전에 만든 후보는 .png 다.
+	 * 원본은 화면에 보여 줄 일이 없어 비공개("private/")에 둔다
 	 */
 	static String sourceKey(String candidateKey) {
 		int dot = candidateKey.lastIndexOf('.');
 		int slash = candidateKey.lastIndexOf('/');
 		String base = dot > slash ? candidateKey.substring(0, dot) : candidateKey;
-		return base + "-source";
+		return StorageService.PRIVATE_PREFIX + base + "-source";
 	}
 
 	/** 원본이 없으면(이 기능 전에 만든 후보) null */
@@ -200,7 +217,7 @@ public class CharacterGenerationProcessor {
 			character.candidatesReady();
 			return character.detachPhoto();
 		});
-		deletePhoto(photoKey);
+		deleteFile(photoKey);
 	}
 
 	private Set<Integer> savedSlots(UUID characterId) {
@@ -209,7 +226,7 @@ public class CharacterGenerationProcessor {
 				.collect(Collectors.toSet());
 	}
 
-	private void deletePhoto(String key) {
+	private void deleteFile(String key) {
 		if (key != null) {
 			storage.delete(key);
 		}

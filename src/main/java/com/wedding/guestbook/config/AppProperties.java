@@ -12,7 +12,24 @@ public record AppProperties(
 		Device device,
 		Admin admin,
 		Generation generation,
-		Retention retention) {
+		Retention retention,
+		Storage storage) {
+
+	/**
+	 * @param type local(./storage 폴더, /files/** 로 내려줌) | r2(Cloudflare R2)
+	 */
+	public record Storage(String type, R2 r2) {
+	}
+
+	/**
+	 * @param endpoint     S3 호환 주소 https://{계정ID}.r2.cloudflarestorage.com
+	 * @param publicBucket 화면에 보여 주는 그림 (캐릭터, 걷기 시트, 웨딩 사진). publicUrl 로 공개된다
+	 * @param privateBucket 원본 사진, AI 원본 ("private/" 로 시작하는 키). 공개 주소가 없다
+	 * @param publicUrl    공개 버킷의 주소 (개발: r2.dev, 운영: 커스텀 도메인)
+	 */
+	public record R2(String endpoint, String accessKeyId, String secretAccessKey,
+			String publicBucket, String privateBucket, String publicUrl) {
+	}
 
 	/** @param deleteAt 이 시각이 지나면 하객 캐릭터를 모두 지운다 (동의 문구의 보관 기간, RetentionCleanup) */
 	public record Retention(java.time.OffsetDateTime deleteAt) {

@@ -48,6 +48,16 @@ app:
   admin:
     token: ${ADMIN_TOKEN:} # 관리자 화면 비밀 값. 비어 있으면 관리자 API 를 모두 막는다
 
+  storage:
+    type: ${STORAGE:local} # local: ./storage 폴더 | r2: Cloudflare R2 (아래 값 필요)
+    r2:
+      endpoint: ${R2_ENDPOINT:}
+      access-key-id: ${R2_ACCESS_KEY_ID:}
+      secret-access-key: ${R2_SECRET_ACCESS_KEY:}
+      public-bucket: ${R2_PUBLIC_BUCKET:}
+      private-bucket: ${R2_PRIVATE_BUCKET:}
+      public-url: ${R2_PUBLIC_URL:}
+
   retention:
     # 이 시각이 지나면 하객 캐릭터·이름·메시지를 모두 지운다 (동의 문구의 보관 기간, 예식 2027-04-10 뒤). RetentionCleanup 이 매시간 확인
     delete-at: "2027-05-01T00:00:00+09:00"

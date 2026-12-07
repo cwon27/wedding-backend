@@ -51,7 +51,7 @@ import com.wedding.guestbook.storage.StorageService;
  */
 class CharacterGenerationProcessorTest {
 
-	private static final String PHOTO_KEY = "characters/x/photo.jpg";
+	private static final String PHOTO_KEY = "private/characters/x/photo.jpg";
 
 	private final GuestCharacterRepository characters = mock(GuestCharacterRepository.class);
 	private final CharacterCandidateRepository candidates = mock(CharacterCandidateRepository.class);
@@ -173,9 +173,13 @@ class CharacterGenerationProcessorTest {
 	void 후보마다_AI_원본도_같이_저장한다_걷기_시트를_또렷한_원본으로_만들려고() {
 		processor.generateCandidates(character.getId());
 
-		for (int slot = 0; slot < CandidateGenerator.CANDIDATE_COUNT; slot++) {
-			assertThat(storage.files).containsKey("characters/%s/candidates/0-%d-source".formatted(character.getId(), slot));
+		for (CharacterCandidate candidate : savedCandidates) {
+			// AI 원본은 비공개 (공개 버킷에 둘 이유가 없다)
+			String source = CharacterGenerationProcessor.sourceKey(candidate.getImageKey());
+			assertThat(source).startsWith("private/");
+			assertThat(storage.files).containsKey(source);
 		}
+		assertThat(savedCandidates).hasSize(CandidateGenerator.CANDIDATE_COUNT);
 	}
 
 	@Test
@@ -212,7 +216,7 @@ class CharacterGenerationProcessorTest {
 	}
 
 	private byte[] saved() {
-		return storage.files.get("characters/%s/candidates/0-0.webp".formatted(character.getId()));
+		return storage.files.get(savedCandidates.getFirst().getImageKey());
 	}
 
 	@Test
@@ -230,28 +234,42 @@ class CharacterGenerationProcessorTest {
 	}
 
 	@Test
-	void 후보는_무손실_WebP_로_저장한다() {
+	void 후보는_무손실_WebP_로_만들_때마다_새_이름으로_저장한다() {
 		processor.generateCandidates(character.getId());
 
-		String key = "characters/%s/candidates/0-0.webp".formatted(character.getId());
+		// 같은 주소의 내용이 바뀌지 않아야 CDN·브라우저가 오래 보관해도 예전 그림이 나오지 않는다
+		String key = savedCandidates.getFirst().getImageKey();
+		assertThat(key).matches("characters/%s/candidates/0-0-[0-9a-f]{8}[.]webp".formatted(character.getId()));
 		assertThat(storage.contentTypes.get(key)).isEqualTo("image/webp");
 		assertThat(isWebp(storage.files.get(key))).isTrue();
-		assertThat(savedCandidates.getFirst().getImageKey()).isEqualTo(key);
 	}
 
 	@Test
-	void 걷기_시트는_무손실_WebP_로_저장한다() {
+	void 걷기_시트는_무손실_WebP_로_만들_때마다_새_이름으로_저장한다() {
 		chose(0, null);
 
 		processor.generateSpriteSheet(character.getId());
 
-		assertThat(character.getSpriteKey()).isEqualTo("characters/%s/sprite.webp".formatted(character.getId()));
+		assertThat(character.getSpriteKey()).matches("characters/%s/sprite-[0-9a-f]{8}[.]webp".formatted(character.getId()));
 		assertThat(storage.contentTypes.get(character.getSpriteKey())).isEqualTo("image/webp");
 		assertThat(isWebp(storage.files.get(character.getSpriteKey()))).isTrue();
 	}
 
 	@Test
-	void PNG_로_저장된_예전_후보도_AI_원본을_찾아_걷기_시트를_만든다() {
+	void 걷기_시트를_다시_만들면_새_이름으로_저장하고_예전_파일은_지운다() {
+		chose(0, null);
+		processor.generateSpriteSheet(character.getId());
+		String first = character.getSpriteKey();
+		ReflectionTestUtils.setField(character, "status", CharacterStatus.PENDING_SPRITE);
+
+		processor.generateSpriteSheet(character.getId());
+
+		assertThat(character.getSpriteKey()).isNotEqualTo(first);
+		assertThat(storage.files).containsKey(character.getSpriteKey()).doesNotContainKey(first);
+	}
+
+	@Test
+	void PNG_후보도_AI_원본을_찾아_걷기_시트를_만든다() {
 		byte[] source = new FakeImageGenerator().generateCandidate(new byte[0], "image/jpeg", 1);
 		chose(1, source, "png");
 
@@ -262,11 +280,12 @@ class CharacterGenerationProcessorTest {
 	}
 
 	@Test
-	void AI_원본_키는_확장자와_상관없이_후보_키에서_만든다() {
-		assertThat(CharacterGenerationProcessor.sourceKey("characters/x/candidates/0-0.webp")).isEqualTo("characters/x/candidates/0-0-source");
-		assertThat(CharacterGenerationProcessor.sourceKey("characters/x/candidates/0-0.png")).isEqualTo("characters/x/candidates/0-0-source");
+	void AI_원본_키는_확장자와_상관없이_후보_키에서_만들고_비공개다() {
+		assertThat(CharacterGenerationProcessor.sourceKey("characters/x/candidates/0-0-ab12cd34.webp"))
+				.isEqualTo("private/characters/x/candidates/0-0-ab12cd34-source");
+		assertThat(CharacterGenerationProcessor.sourceKey("characters/x/candidates/0-0.png")).isEqualTo("private/characters/x/candidates/0-0-source");
 		// 폴더 이름의 점은 확장자가 아니다
-		assertThat(CharacterGenerationProcessor.sourceKey("characters/a.b/candidates/0-0")).isEqualTo("characters/a.b/candidates/0-0-source");
+		assertThat(CharacterGenerationProcessor.sourceKey("characters/a.b/candidates/0-0")).isEqualTo("private/characters/a.b/candidates/0-0-source");
 	}
 
 	private static boolean isWebp(byte[] file) {
@@ -296,7 +315,7 @@ class CharacterGenerationProcessorTest {
 		byte[] candidate = new ImagePostProcessor().candidate(new FakeImageGenerator().generateCandidate(new byte[0], "image/jpeg", slot));
 		storage.put(key, candidate, "image/png");
 		if (source != null) {
-			storage.put(key.replace("." + extension, "-source"), source, "image/jpeg");
+			storage.put(CharacterGenerationProcessor.sourceKey(key), source, "image/jpeg");
 		}
 		ReflectionTestUtils.setField(character, "imageKey", key);
 		ReflectionTestUtils.setField(character, "status", CharacterStatus.PENDING_SPRITE);

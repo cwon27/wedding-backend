@@ -60,7 +60,7 @@ class CharacterServiceTest {
 		assertThat(created.getName()).isNull();
 		assertThat(created.getDialogue()).isNull();
 		assertThat(created.getStatus()).isEqualTo(CharacterStatus.PENDING_CANDIDATES);
-		verify(storage).put(eq("characters/%s/photo.jpg".formatted(created.getId())), any(), eq("image/jpeg"));
+		verify(storage).put(eq("private/characters/%s/photo.jpg".formatted(created.getId())), any(), eq("image/jpeg")); // 원본 사진은 비공개
 		ArgumentCaptor<GenerationJob> job = ArgumentCaptor.forClass(GenerationJob.class);
 		verify(jobs).save(job.capture());
 		assertThat(job.getValue().getType()).isEqualTo(GenerationJob.Type.CANDIDATES);
@@ -271,14 +271,14 @@ class CharacterServiceTest {
 		// 관리자가 삭제한 캐릭터는 포트폴리오에 동의했어도 다시 보일 일이 없어 같이 지운다. 이 둘만 조회한다(findPurgeTargets)
 		GuestCharacter done = finished();
 		GuestCharacter making = existing(CharacterStatus.PENDING_CANDIDATES);
-		making.attachPhoto("characters/y/photo.jpg");
+		making.attachPhoto("private/characters/y/photo.jpg");
 		when(characters.findPurgeTargets(1L)).thenReturn(List.of(done, making));
 
 		List<String> files = service.purgeExpired();
 
 		// 파일은 부른 쪽이 DB 트랜잭션이 끝난 뒤 지운다. 후보마다 AI 원본(-source)도 같이
-		assertThat(files).containsExactlyInAnyOrder("characters/x/candidates/0-0.webp", "characters/x/candidates/0-0-source",
-				"characters/x/sprite.webp", "characters/y/photo.jpg");
+		assertThat(files).containsExactlyInAnyOrder("characters/x/candidates/0-0.webp", "private/characters/x/candidates/0-0-source",
+				"characters/x/sprite.webp", "private/characters/y/photo.jpg");
 		for (GuestCharacter c : List.of(done, making)) {
 			assertThat(c.isDeleted()).isTrue();
 			assertThat(c.getName()).isNull();

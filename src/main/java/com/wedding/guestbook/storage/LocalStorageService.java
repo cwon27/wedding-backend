@@ -5,14 +5,16 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.resource.PathResourceResolver;
 
-/** 개발용: ./storage 폴더에 저장하고 /files/** 로 내려준다 */
-@Configuration
-public class LocalStorageService implements StorageService, WebMvcConfigurer {
+/**
+ * ./storage 폴더에 저장하고 /files/** 로 내려준다 (STORAGE=local, 개발용. 운영은 R2).
+ * 비공개 키("private/…")는 같은 폴더에 두되 /files 로는 내려주지 않는다.
+ */
+public class LocalStorageService implements StorageService {
 
 	private static final Path ROOT = Path.of("storage").toAbsolutePath().normalize();
 
@@ -54,16 +56,33 @@ public class LocalStorageService implements StorageService, WebMvcConfigurer {
 	/** 상대 경로로 내려서 프론트 개발 서버 프록시(/files → 백엔드)를 그대로 탄다 */
 	@Override
 	public String publicUrl(String key) {
+		if (StorageService.isPrivate(key)) {
+			throw new IllegalArgumentException("비공개 파일에는 공개 주소가 없다: " + key);
+		}
 		return "/files/" + key;
 	}
 
-	@Override
-	public void addResourceHandlers(ResourceHandlerRegistry registry) {
+	/** /files/** 로 내려줘도 되는 경로인가 (요청 경로는 앞에 '/' 가 붙어 올 수 있다) */
+	static boolean servable(String path) {
+		String key = path.startsWith("/") ? path.substring(1) : path;
+		return !StorageService.isPrivate(key);
+	}
+
+	/** StorageConfig 가 STORAGE=local 일 때만 부른다 */
+	void addResourceHandlers(ResourceHandlerRegistry registry) {
 		// 더 구체적인 경로(/files/gallery/**)가 먼저 잡힌다
 		registry.addResourceHandler("/files/gallery/**")
 				.addResourceLocations(directory(ROOT.resolve("gallery")))
 				.setCacheControl(GALLERY_BROWSER_CACHE);
-		registry.addResourceHandler("/files/**").addResourceLocations(directory(ROOT));
+		registry.addResourceHandler("/files/**")
+				.addResourceLocations(directory(ROOT))
+				.resourceChain(false)
+				.addResolver(new PathResourceResolver() {
+					@Override
+					protected Resource getResource(String resourcePath, Resource location) throws IOException {
+						return servable(resourcePath) ? super.getResource(resourcePath, location) : null; // 비공개는 404
+					}
+				});
 	}
 
 	/** 폴더 위치는 '/' 로 끝나야 그 안의 파일로 찾는다 (폴더가 아직 없으면 Path.toUri() 가 '/' 를 붙이지 않는다) */

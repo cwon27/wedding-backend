@@ -24,6 +24,13 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.flywaydb:flyway-database-postgresql'
+	// Cloudflare R2 는 S3 와 같은 API 라 AWS SDK 의 S3 클라이언트로 쓴다. HTTP 는 JDK 기본(url-connection)만 쓰고 netty·apache 는 뺀다
+	implementation platform('software.amazon.awssdk:bom:2.60.0')
+	implementation('software.amazon.awssdk:s3') {
+		exclude group: 'software.amazon.awssdk', module: 'netty-nio-client'
+		exclude group: 'software.amazon.awssdk', module: 'apache-client'
+	}
+	implementation 'software.amazon.awssdk:url-connection-client'
 	implementation 'com.github.usefulness:webp-imageio:0.11.0' // 캐릭터 그림을 무손실 WebP 로 저장 (ImageIO 에 WebP 읽기·쓰기 추가, libwebp 네이티브 포함)
 	compileOnly 'org.projectlombok:lombok'
 	runtimeOnly 'org.postgresql:postgresql'
