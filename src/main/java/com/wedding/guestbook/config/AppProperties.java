@@ -5,7 +5,12 @@ import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
-/** application.yml 의 app.* 설정 */
+/**
+ * application.yml 의 app.* 설정
+ *
+ * <p>characterCreation: 새 캐릭터 만들기 (.env 의 CHARACTER_CREATION). open 일 때만 열리고, 값이 없으면 닫힌다 — 운영에 넣는 걸 잊어도 AI 비용이 새지 않게.
+ * 예식 당일에도 닫는다 (CharacterService.create)
+ */
 @ConfigurationProperties("app")
 public record AppProperties(
 		Cors cors,
@@ -13,7 +18,8 @@ public record AppProperties(
 		Admin admin,
 		Generation generation,
 		Retention retention,
-		Storage storage) {
+		Storage storage,
+		String characterCreation) {
 
 	/**
 	 * @param type local(./storage 폴더, /files/** 로 내려줌) | r2(Cloudflare R2)

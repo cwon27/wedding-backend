@@ -9,7 +9,7 @@ This file provides guidance to Claude Code when working with code in this reposi
 순서는 사진 + 동의 → 캐릭터 1장 → 이름·메시지 → 정원에서 입장 대기 → 걷기. 결과가 마음에 안 들어 다시 뽑는 기능은 없고, 생성에 실패했을 때만 다시 시도한다(기기당 5번).
 
 - 지금 단계: **운영 배포됨** (Railway 싱가포르 + 운영 Supabase, 하객 화면 `https://wedding.cwon.dev`, 관리자 `https://wedding-admin.cwon.dev`).
-  캐릭터 만들기는 develop 에서 개발·테스트 중이고 운영에서는 아직 잠겨 있다 (프론트 `VITE_CHARACTER_CREATION`).
+  캐릭터 만들기는 develop 에서 개발·테스트 중이고 운영에서는 아직 잠겨 있다 (프론트 `VITE_CHARACTER_CREATION` + 서버 `CHARACTER_CREATION`).
   로컬은 `.env` 의 생성기 설정을 따르고, 실제 AI 로 시험할 때는 `CANDIDATE_GENERATOR=gemini SPRITE_GENERATOR=gemini` 로 띄운다 (1명 약 $0.09).
 - 개인정보: 원본 사진은 캐릭터를 만든 직후 지운다(실패하면 1시간 뒤). 로그·오류 기록에 사진 Base64 를 남기지 않는다(`ErrorSummary`).
   원본 사진·AI 원본은 `private/` 키 — 공개 주소를 만들지 않는다 (R2 는 비공개 버킷, 로컬은 `/files` 404).
@@ -71,6 +71,7 @@ export JAVA_HOME="/c/Program Files/Java/jdk-21"
 
 ## Security
 
+- **새로 만들기는 서버도 잠근다** (`CHARACTER_CREATION=open` 일 때만, 값이 없으면 닫힘). 하객 화면 버튼 잠금만으로는 API 를 직접 불러 AI 비용을 쓸 수 있다.
 - 로그인이 없다. 기기 구분은 HttpOnly 쿠키 `wg_device` 다. 비용 상한은 `guestbook.max_characters`(200)가 최종 방어선이다. AI 작업은 동시에 3개까지(`GenerationWorker.CONCURRENCY`).
 - 오류 응답은 `ApiException` → `{ code, message }`. 스택트레이스와 내부 메시지는 내보내지 않는다(`include-stacktrace: never`).
 - 엔티티를 응답으로 직접 내보내지 않는다 — `deviceId` 같은 값이 샌다. record DTO 로 바꾼다.

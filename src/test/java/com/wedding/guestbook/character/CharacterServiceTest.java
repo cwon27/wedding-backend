@@ -21,6 +21,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.wedding.guestbook.common.ApiException;
+import com.wedding.guestbook.config.AppProperties;
 import com.wedding.guestbook.generation.GenerationJob;
 import com.wedding.guestbook.generation.GenerationJobRepository;
 import com.wedding.guestbook.guestbook.Guestbook;
@@ -41,7 +42,13 @@ class CharacterServiceTest {
 	private final CharacterCandidateRepository candidates = mock(CharacterCandidateRepository.class);
 	private final GenerationJobRepository jobs = mock(GenerationJobRepository.class);
 	private final StorageService storage = mock(StorageService.class);
-	private final CharacterService service = new CharacterService(guestbooks, characters, candidates, jobs, storage);
+	private final CharacterService service = service("open");
+
+	/** creation: .env 의 CHARACTER_CREATION 값 (null = 넣지 않음) */
+	private CharacterService service(String creation) {
+		AppProperties props = new AppProperties(null, null, null, null, null, null, creation);
+		return new CharacterService(guestbooks, characters, candidates, jobs, storage, props);
+	}
 
 	@BeforeEach
 	void setUp() {
@@ -64,6 +71,25 @@ class CharacterServiceTest {
 		ArgumentCaptor<GenerationJob> job = ArgumentCaptor.forClass(GenerationJob.class);
 		verify(jobs).save(job.capture());
 		assertThat(job.getValue().getType()).isEqualTo(GenerationJob.Type.CANDIDATES);
+	}
+
+	@Test
+	void 만들기가_잠겨_있으면_새로_만들_수_없다() {
+		// 하객 화면 버튼만 막으면 API 를 직접 불러 AI 비용을 쓸 수 있다. 서버도 막는다 (사진을 저장하기 전에)
+		for (String closed : new String[] { "closed", null, "" }) {
+			assertThatThrownBy(() -> service(closed).create(DEVICE, photo(), AGREED))
+					.isInstanceOf(ApiException.class)
+					.extracting("code").isEqualTo("CREATION_CLOSED");
+		}
+		verify(storage, never()).put(anyString(), any(), anyString());
+		verify(jobs, never()).save(any());
+	}
+
+	@Test
+	void 잠금_값이_open_도_closed_도_아니면_서버가_시작하지_않는다() {
+		// "Open", "true" 같은 오타로 열린 줄 알았는데 닫혀 있거나 그 반대가 되지 않게
+		assertThatThrownBy(() -> service("true")).isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("CHARACTER_CREATION");
 	}
 
 	@Test

@@ -8,6 +8,7 @@ type: Log
 
 ## 2026-12-07
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 7·10·12장 — 서버 잠금 `CHARACTER_CREATION`(값이 없으면 닫힘, 새로 만들기만 409 `CREATION_CLOSED`). 근거: 사용자 요청 (하객 화면 잠금은 버튼만 막아 API 로 AI 비용을 쓸 수 있었다).
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·9·10·12·13장 — 저장소를 `STORAGE=local|r2` 로 고르게(`R2StorageService`), `private/` 키는 비공개(R2 별도 버킷, 로컬 `/files` 404), 캐릭터 그림은 만들 때마다 새 이름 + 1년 캐시, 저장소를 바꾸면 예전 파일을 옮겨야 함. 근거: 사용자 요청, 실제 R2 개발 버킷으로 확인.
 
 ## 2026-12-05

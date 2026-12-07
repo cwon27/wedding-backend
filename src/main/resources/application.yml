@@ -48,6 +48,9 @@ app:
   admin:
     token: ${ADMIN_TOKEN:} # 관리자 화면 비밀 값. 비어 있으면 관리자 API 를 모두 막는다
 
+  # 새 캐릭터 만들기: open 일 때만 열린다. 비우면 닫힘 (운영은 하객에게 열 때만 open, 예식 당일 다시 닫는다)
+  character-creation: ${CHARACTER_CREATION:closed}
+
   storage:
     type: ${STORAGE:local} # local: ./storage 폴더 | r2: Cloudflare R2 (아래 값 필요)
     r2:

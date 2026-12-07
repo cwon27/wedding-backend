@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-07T04:50:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-07T05:20:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -341,6 +341,7 @@ List<GuestCharacter> changed = since == null
 ### 만들기: create()
 
 ```java
+if (!creationOpen) throw conflict("CREATION_CLOSED", "지금은 캐릭터를 만들 수 없어요.");   // 서버 잠금 (아래)
 if (guestbook.getStatus() == READ_ONLY) throw conflict("GUESTBOOK_CLOSED", ...);
 if (characters.findByGuestbookIdAndDeviceId(...).isPresent()) throw conflict("ALREADY_CREATED", ...);
 if (characters.countByGuestbookId(...) >= guestbook.getMaxCharacters()) throw conflict("GUESTBOOK_FULL", ...);
@@ -349,6 +350,15 @@ characters.saveAndFlush(character);                               // PENDING_CAN
 jobs.save(GenerationJob.queue(character.getId(), CANDIDATES));    // 대기열에 작업 추가
 return character;                                                  // AI 를 기다리지 않고 바로 응답
 ```
+
+**서버 잠금 (`CHARACTER_CREATION`)**: 하객 화면의 잠금(`VITE_CHARACTER_CREATION`)은 버튼만 막아서, API 를 직접 부르면 새 기기(쿠키)마다 AI 비용을 쓸 수 있었다.
+그래서 서버도 `open` 일 때만 새로 만들기를 받는다.
+- **값이 없으면 닫힌다**: 운영에 넣는 걸 잊어도 비용이 새지 않는 쪽으로. 로컬 `.env` 는 `open`.
+- `open`·`closed`·빈 값 말고는(`true`, `Open` 같은 오타) 서버가 시작하지 않는다 — 열린 줄 알았는데 닫혀 있거나 그 반대가 되지 않게.
+- 새로 만들기만 막는다. 다시 만들기·고르기는 이미 만든 기기만 할 수 있고 기기당 횟수가 정해져 있어 비용 상한이 있다 — 예식 당일 잠가도 만드는 중이던 하객은 마칠 수 있다.
+- 사진을 받기 전에 막는다. 하객 화면은 서버 메시지를 그대로 보여 준다.
+- 하객에게 열 때, 예식 당일 닫을 때는 Vercel(`VITE_CHARACTER_CREATION`)과 Railway(`CHARACTER_CREATION`)를 같이 바꾼다. 실제 서버로 닫힌 상태에서 409 와 아무것도 저장되지 않음을 확인했다.
+- 방명록 상태 `READ_ONLY`(`GUESTBOOK_CLOSED`, DB 값)는 예식 뒤 "마감" 용도로 따로 있다.
 
 같은 기기에서 거의 동시에 두 번 보내면 둘 다 "아직 없음" 검사를 통과할 수 있다.
 두 번째는 DB 의 unique 제약에 막혀 `DataIntegrityViolationException` 이 나고, 이를 "이미 만들었어요" 로 바꾼다 (코드 검사 + DB 제약의 이중 방어).
@@ -752,7 +762,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `GeminiSpriteSheetGeneratorTest` | 캐릭터 다음에 포즈 템플릿, 3:2 2K 요청, JPEG/PNG 형식 알아내기, 이미지 없음 = 재시도할 수 있는 오류, 프롬프트(상체 크기·도트·방향), 템플릿 없으면 시작 거부 |
 | `CharacterGenerationProcessorTest` | 빠진 칸만 다시 만들기, AI 원본 같이 저장, 머리 비율이 틀린 칸만 한 번 더(최대 2장), 걷기는 고른 후보의 AI 원본으로(없으면 후보 그림), 후보·걷기 시트를 무손실 WebP(`image/webp`)로 만들 때마다 새 이름으로 저장, 걷기 시트를 다시 만들면 예전 파일 삭제, AI 원본은 비공개 키(확장자와 상관없이), 성공한 장 보관, 일부 거절이면 있는 후보로 고르기, 모두 거절이면 거절 예외, 포기 시 처리, 원본 사진 삭제 시점 |
 | `GuestCharacterTest` | 다시 만들기 횟수(5), 실패 이유, 사진 떼어 내기 |
-| `CharacterServiceTest` | 사진만으로 만들기 시작, 필수 동의 없으면 `CONSENT_REQUIRED`(사진 저장 전), 동의 시각·포트폴리오 동의 저장, 포트폴리오는 선택, AI 작업 자리가 다 차면 `GENERATION_BUSY`, 사진 없으면 `PHOTO_REQUIRED`, 고를 때 이름·메시지 저장, 빈 이름·메시지 거절, 이름 10자·메시지 50자 경계(공백 제외), 만드는 중에도 저장된 후보부터 내려주기, 관리자 삭제(표시만, 내용·파일 그대로), 만드는 중에도 삭제 가능, 관리자 목록에서 삭제한 것 빼기, 보관 기간 끝 포트폴리오 비동의·관리자 삭제 캐릭터를 소프트 삭제(행 유지, 이름·메시지·그림 경로 null, 후보 행도 유지) + 파일 삭제, 없는 캐릭터 404 |
+| `CharacterServiceTest` | 서버 잠금(닫혀 있거나 값이 없으면 `CREATION_CLOSED`, 사진 저장 전; 오타 값이면 시작 거부), 사진만으로 만들기 시작, 필수 동의 없으면 `CONSENT_REQUIRED`(사진 저장 전), 동의 시각·포트폴리오 동의 저장, 포트폴리오는 선택, AI 작업 자리가 다 차면 `GENERATION_BUSY`, 사진 없으면 `PHOTO_REQUIRED`, 고를 때 이름·메시지 저장, 빈 이름·메시지 거절, 이름 10자·메시지 50자 경계(공백 제외), 만드는 중에도 저장된 후보부터 내려주기, 관리자 삭제(표시만, 내용·파일 그대로), 만드는 중에도 삭제 가능, 관리자 목록에서 삭제한 것 빼기, 보관 기간 끝 포트폴리오 비동의·관리자 삭제 캐릭터를 소프트 삭제(행 유지, 이름·메시지·그림 경로 null, 후보 행도 유지) + 파일 삭제, 없는 캐릭터 404 |
 | `R2StorageServiceTest` | 키로 버킷 고르기(`private/` → 비공개), 캐릭터 그림 1년 캐시·웨딩 사진과 비공개는 no-store, 공개 주소, 비공개 키는 공개 주소 거부, 설정값이 비면 시작 거부 (S3 클라이언트는 가짜) |
 | `LocalStorageServiceTest` | 갤러리 캐시 규칙, `private/` 경로는 `/files` 로 안 내려줌, 비공개 키는 공개 주소 거부 |
 | `WebpEncoderTest` | PNG → WebP 파일(RIFF/WEBP 머리), 무손실이라 투명도까지 픽셀이 그대로, 이미지가 아니면 예외 |
@@ -810,7 +820,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | 항목 | 상태 |
 |---|---|
 | 운영 배포 (Railway 싱가포르 + 운영 Supabase, 볼륨 `/app/storage`) | 완료. 캐릭터 만들기는 운영에서 잠겨 있다 (프론트 `VITE_CHARACTER_CREATION`) |
-| 캐릭터 만들기 (Gemini 후보 1장 + 걷기 6포즈) | develop 에서 개발·테스트 중. 운영 반영 때 Railway 에 `CANDIDATE_GENERATOR=gemini`, `SPRITE_GENERATOR=gemini` 필요 |
+| 캐릭터 만들기 (Gemini 후보 1장 + 걷기 6포즈) | develop 에서 개발·테스트 중. 운영 반영 때 Railway 에 `CANDIDATE_GENERATOR=gemini`, `SPRITE_GENERATOR=gemini` 필요. 서버 잠금 `CHARACTER_CREATION` 은 하객에게 열 때만 `open` |
 | 신랑·신부 캐릭터 | 정지 그림 + 대기 애니메이션 시트 (`tools/character-art`). 새로 뽑아 봤지만 지금 그림을 유지하기로 했다 |
 | 관리자 API | 예식 정보, 갤러리, 현황, 캐릭터 삭제 (15장) |
 | 저장소 | `STORAGE=local` (운영 지금: Railway 볼륨) 또는 `r2` (Cloudflare R2, 개발 버킷에서 확인함). 운영 전환은 예전 파일 옮기기와 운영 버킷·커스텀 도메인 준비 후 (9장). 캐릭터 그림은 무손실 WebP |

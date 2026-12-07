@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.wedding.guestbook.common.ApiException;
+import com.wedding.guestbook.config.AppProperties;
 import com.wedding.guestbook.generation.GenerationJob;
 import com.wedding.guestbook.generation.GenerationJobRepository;
 import com.wedding.guestbook.generation.GenerationWorker;
@@ -24,7 +25,6 @@ import com.wedding.guestbook.guestbook.Guestbook;
 import com.wedding.guestbook.guestbook.GuestbookRepository;
 import com.wedding.guestbook.storage.StorageService;
 
-import lombok.RequiredArgsConstructor;
 
 /**
  * 하객 캐릭터 만들기. 기기(쿠키)당 캐릭터 1개 규칙을 여기서 지킨다.
@@ -33,7 +33,6 @@ import lombok.RequiredArgsConstructor;
  * 실패하면 이유에 따라 같은 사진 또는 다른 사진으로 다시 시도한다 (기기당 GuestCharacter.MAX_RETRIES 번).
  */
 @Service
-@RequiredArgsConstructor
 public class CharacterService {
 
 	/** 하객 화면(@wedding/api 의 CHARACTER_*_MAX_LENGTH)과 같은 값. 이름표·말풍선에 한 줄 안팎으로 들어가는 길이 */
@@ -48,6 +47,29 @@ public class CharacterService {
 	private final CharacterCandidateRepository candidates;
 	private final GenerationJobRepository jobs;
 	private final StorageService storage;
+	/** 새로 만들기가 열려 있나 (CHARACTER_CREATION=open). 다시 만들기·고르기는 이미 만든 기기만, 횟수 제한이 있어 막지 않는다 */
+	private final boolean creationOpen;
+
+	public CharacterService(GuestbookRepository guestbooks, GuestCharacterRepository characters,
+			CharacterCandidateRepository candidates, GenerationJobRepository jobs, StorageService storage, AppProperties props) {
+		this.guestbooks = guestbooks;
+		this.characters = characters;
+		this.candidates = candidates;
+		this.jobs = jobs;
+		this.storage = storage;
+		this.creationOpen = creationOpen(props.characterCreation());
+	}
+
+	/** open | closed (비우면 closed). 그 밖의 값은 오타로 보고 서버를 시작하지 않는다 — 열린 줄 알았는데 닫혀 있거나 그 반대가 되지 않게 */
+	private static boolean creationOpen(String value) {
+		if (value == null || value.isBlank() || value.equals("closed")) {
+			return false;
+		}
+		if (value.equals("open")) {
+			return true;
+		}
+		throw new IllegalStateException("CHARACTER_CREATION 은 open 또는 closed 여야 한다: " + value);
+	}
 
 	/**
 	 * AI 작업 자리가 다 찼는지 (대기 + 처리 중 ≥ GenerationWorker.CONCURRENCY).
@@ -75,6 +97,10 @@ public class CharacterService {
 	/** 사진으로 만들기 시작: 후보 생성 작업을 대기열에 넣고 바로 돌아온다. 이름과 메시지는 후보를 고를 때 받는다 */
 	@Transactional
 	public GuestCharacter create(String deviceId, MultipartFile photo, Consent consent) {
+		// 하객 화면 버튼만 막으면 API 를 직접 불러 AI 비용을 쓸 수 있어서 서버도 막는다 (사진을 받기 전에)
+		if (!creationOpen) {
+			throw ApiException.conflict("CREATION_CLOSED", "지금은 캐릭터를 만들 수 없어요.");
+		}
 		// 화면이 체크박스로 먼저 막지만, 화면을 거치지 않은 요청도 있을 수 있어 서버가 한 번 더 확인한다 (사진을 저장하기 전에)
 		if (!consent.privacy() || !consent.overseas()) {
 			throw ApiException.badRequest("CONSENT_REQUIRED", "개인정보 수집·이용과 국외 이전에 동의해 주세요.");
