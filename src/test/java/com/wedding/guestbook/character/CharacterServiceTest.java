@@ -138,6 +138,25 @@ class CharacterServiceTest {
 	}
 
 	@Test
+	void 하객_인원이_다_차면_가득_찼다고_알리고_새로_만들기를_막는다() {
+		// 하객 화면은 만들기 창을 열기 전에 묻고(full), 가득 찼으면 창 대신 안내만 띄운다. 창을 거치지 않은 요청도 서버가 막는다
+		when(characters.countByGuestbookId(1L)).thenReturn(300L);
+
+		assertThat(service.full()).isTrue();
+		assertThatThrownBy(() -> service.create(DEVICE, photo(), AGREED))
+				.isInstanceOf(ApiException.class)
+				.extracting("code").isEqualTo("GUESTBOOK_FULL");
+		verify(storage, never()).put(anyString(), any(), anyString());
+	}
+
+	@Test
+	void 한_명이라도_남았으면_가득_차지_않았다() {
+		when(characters.countByGuestbookId(1L)).thenReturn(299L);
+
+		assertThat(service.full()).isFalse();
+	}
+
+	@Test
 	void 한_자리라도_비어_있으면_만들_수_있다() {
 		when(jobs.countActive()).thenReturn((long) com.wedding.guestbook.generation.GenerationWorker.CONCURRENCY - 1);
 

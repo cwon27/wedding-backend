@@ -79,6 +79,15 @@ public class CharacterService {
 		return jobs.countActive() >= GenerationWorker.CONCURRENCY;
 	}
 
+	/**
+	 * 하객 인원이 다 찼는지 (캐릭터 수 ≥ 방명록 최대 인원 200).
+	 * 하객 화면이 만들기 창을 열기 전에 묻고, 차 있으면 창 대신 "더 만들 수 없어요" 안내를 띄운다. 새로 만들기 검사(GUESTBOOK_FULL)와 같은 기준이다
+	 */
+	public boolean full() {
+		Guestbook guestbook = guestbook();
+		return characters.countByGuestbookId(guestbook.getId()) >= guestbook.getMaxCharacters();
+	}
+
 	public Guestbook guestbook() {
 		return guestbooks.findFirstByOrderByIdAsc()
 				.orElseThrow(() -> ApiException.notFound("NO_GUESTBOOK", "방명록이 아직 준비되지 않았어요."));

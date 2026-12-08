@@ -8,6 +8,7 @@ type: Log
 
 ## 2026-12-08
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 7·10장 — `GET /capacity` 에 `full`(하객 인원 200명이 다 참) 추가, `CharacterService.full()`. 근거: 사용자 요청 — 200명이면 만들기 창을 열지 않고 안내.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — 후처리 4-1 `HeadNormalizer`: 범위 안의 후보는 목 위만 늘리거나 줄여 머리 폭/키를 0.42 로 (목 아래 8% 띠는 서서히), 걷기 시트는 모든 칸을 후보의 머리 폭에 맞춤. 근거: 하객 4명의 머리 비율이 0.40~0.44 로 제각각 (사용자 요청), 실제 4명에 적용해 확인.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — 신부 참고 그림(`bride-style.png`)의 얼굴을 회색으로 비움, 후보 프롬프트 v13: 얼굴 생김새는 사진에서만(눈 모양·쌍꺼풀·눈썹·코·입·턱, 볼터치는 사진에 있을 때만). 근거: v12 하객 4명이 모두 신부 얼굴로 나옴 (사용자 확인).
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8장 — 새 몸통 템플릿이 예전과 반대 방향이라 좌우를 되돌림 (새 신랑 그림은 반전 없이 써야 예전 방향). 근거: 사용자 확인.

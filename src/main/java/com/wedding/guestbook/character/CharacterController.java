@@ -63,13 +63,16 @@ public class CharacterController {
 		return MyCharacterResponse.of(service.create(deviceId, photo, consent), service, storage);
 	}
 
-	/** AI 작업 자리가 다 찼는지. 차 있으면 하객 화면이 만들기 창을 열지 않고 "잠시 후" 안내를 띄운다 */
-	public record CapacityResponse(boolean busy) {
+	/**
+	 * 지금 새로 만들 수 있는지. 하객 화면이 만들기 창을 열기 전에 묻는다.
+	 * busy: AI 작업 자리가 다 참 → "잠시 후" 안내 / full: 하객 인원(200명)이 다 참 → "더 만들 수 없어요" 안내
+	 */
+	public record CapacityResponse(boolean busy, boolean full) {
 	}
 
 	@GetMapping("/capacity")
 	public CapacityResponse capacity() {
-		return new CapacityResponse(service.busy());
+		return new CapacityResponse(service.busy(), service.full());
 	}
 
 	/** 내 캐릭터 진행 상태 (만들기 화면이 주기적으로 조회) */

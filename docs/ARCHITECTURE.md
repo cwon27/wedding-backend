@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-08T08:40:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-08T10:30:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -304,7 +304,7 @@ IP 차단(식장 와이파이를 같이 씀)이나 브라우저 지문(같은 �
 |---|---|
 | `GET /api/characters?since=...` | 정원에 보여줄 캐릭터 목록 (바뀐 것만) |
 | `POST /api/characters` (multipart) | 사진만 업로드 → 후보 생성 작업 등록 (이름·메시지는 고를 때) |
-| `GET /api/characters/capacity` | AI 작업 자리가 다 찼는지 `{ busy }` — 하객 화면이 만들기 창을 열기 전에 확인 |
+| `GET /api/characters/capacity` | 지금 새로 만들 수 있는지 `{ busy, full }` — busy: AI 작업 자리가 다 참, full: 하객 인원(200명)이 다 참. 하객 화면이 만들기 창을 열기 전에 확인 |
 | `GET /api/characters/me` | 내 캐릭터 진행 상태 (대기 순번, 지금까지 만들어진 후보 포함) |
 | `POST /api/characters/me/choose` | 후보 선택 + 이름·메시지 (`candidateId`, `name`, `dialogue`) → 걷기 시트 생성 작업 등록 |
 | `POST /api/characters/me/retry` (multipart, photo 선택) | 실패한 뒤 다시 만들기 (기기당 5번) |
@@ -801,7 +801,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `GeminiSpriteSheetGeneratorTest` | 캐릭터 다음에 포즈 템플릿, 3:2 2K 요청, JPEG/PNG 형식 알아내기, 이미지 없음 = 재시도할 수 있는 오류, 프롬프트(상체 크기·도트·방향, 도트 굵기는 IMAGE 1 그대로이고 "큰 블록·굵은 외곽선" 요청 없음, 모든 칸에서 머리와 몸을 같은 방향으로), 템플릿 없으면 시작 거부 |
 | `CharacterGenerationProcessorTest` | 빠진 칸만 다시 만들기, AI 사용 불가 예외는 감싸지 않고 그대로, AI 원본 같이 저장, 머리 비율이 틀린 칸만 한 번 더(최대 2장), 걷기는 고른 후보의 AI 원본으로(없으면 후보 그림), 후보·걷기 시트를 무손실 WebP(`image/webp`)로 만들 때마다 새 이름으로 저장, 걷기 시트를 다시 만들면 예전 파일 삭제, AI 원본은 비공개 키(확장자와 상관없이), 성공한 장 보관, 일부 거절이면 있는 후보로 고르기, 모두 거절이면 거절 예외, 포기 시 처리, 원본 사진 삭제 시점 |
 | `GuestCharacterTest` | 다시 만들기 횟수(5), 실패 이유, 사진 떼어 내기 |
-| `CharacterServiceTest` | 서버 잠금(닫혀 있거나 값이 없으면 `CREATION_CLOSED`, 사진 저장 전; 오타 값이면 시작 거부), 사진만으로 만들기 시작, 필수 동의 없으면 `CONSENT_REQUIRED`(사진 저장 전), 동의 시각·포트폴리오 동의 저장, 포트폴리오는 선택, AI 작업 자리가 다 차면 `GENERATION_BUSY`, 사진 없으면 `PHOTO_REQUIRED`, 고를 때 이름·메시지 저장, 빈 이름·메시지 거절, 이름 10자·메시지 50자 경계(공백 제외), 만드는 중에도 저장된 후보부터 내려주기, 관리자 삭제(표시만, 내용·파일 그대로), 만드는 중에도 삭제 가능, 관리자 목록에서 삭제한 것 빼기, 보관 기간 끝 포트폴리오 비동의·관리자 삭제 캐릭터를 소프트 삭제(행 유지, 이름·메시지·그림 경로 null, 후보 행도 유지) + 파일 삭제, 없는 캐릭터 404 |
+| `CharacterServiceTest` | 하객 인원이 다 차면 `full` + `GUESTBOOK_FULL`(사진 저장 전), 한 명이라도 남으면 아님, 서버 잠금(닫혀 있거나 값이 없으면 `CREATION_CLOSED`, 사진 저장 전; 오타 값이면 시작 거부), 사진만으로 만들기 시작, 필수 동의 없으면 `CONSENT_REQUIRED`(사진 저장 전), 동의 시각·포트폴리오 동의 저장, 포트폴리오는 선택, AI 작업 자리가 다 차면 `GENERATION_BUSY`, 사진 없으면 `PHOTO_REQUIRED`, 고를 때 이름·메시지 저장, 빈 이름·메시지 거절, 이름 10자·메시지 50자 경계(공백 제외), 만드는 중에도 저장된 후보부터 내려주기, 관리자 삭제(표시만, 내용·파일 그대로), 만드는 중에도 삭제 가능, 관리자 목록에서 삭제한 것 빼기, 보관 기간 끝 포트폴리오 비동의·관리자 삭제 캐릭터를 소프트 삭제(행 유지, 이름·메시지·그림 경로 null, 후보 행도 유지) + 파일 삭제, 없는 캐릭터 404 |
 | `R2StorageServiceTest` | 키로 버킷 고르기(`private/` → 비공개), 캐릭터 그림 1년 캐시·웨딩 사진과 비공개는 no-store, 공개 주소, 비공개 키는 공개 주소 거부, 설정값이 비면 시작 거부 (S3 클라이언트는 가짜) |
 | `LocalStorageServiceTest` | 갤러리 캐시 규칙, `private/` 경로는 `/files` 로 안 내려줌, 비공개 키는 공개 주소 거부 |
 | `WebpEncoderTest` | PNG → WebP 파일(RIFF/WEBP 머리), 무손실이라 투명도까지 픽셀이 그대로, 이미지가 아니면 예외 |
