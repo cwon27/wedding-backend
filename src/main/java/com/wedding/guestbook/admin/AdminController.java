@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.wedding.guestbook.generation.AiHealth;
 import com.wedding.guestbook.guestbook.GuestbookInfo;
 import com.wedding.guestbook.guestbook.GuestbookService;
 
@@ -28,11 +29,22 @@ import lombok.RequiredArgsConstructor;
 public class AdminController {
 
 	private final GuestbookService service;
+	private final AiHealth aiHealth;
 
-	/** 캐릭터 수 / 상한, 갤러리 장수 / 상한 */
+	/**
+	 * @param aiProblem AI 를 쓸 수 없는 상태(크레딧 소진, API 키·권한 문제)면 안내 문구와 처음 알게 된 시각, 아니면 null.
+	 *                  관리자 현황 맨 위에 빨간 경고로 띄운다
+	 */
+	public record AdminStatus(long characterCount, int maxCharacters, long galleryCount, int maxGalleryPhotos,
+			AiHealth.Problem aiProblem) {
+	}
+
+	/** 캐릭터 수 / 상한, 갤러리 장수 / 상한, AI 경고 */
 	@GetMapping("/status")
-	public GuestbookService.Status status() {
-		return service.status();
+	public AdminStatus status() {
+		GuestbookService.Status s = service.status();
+		return new AdminStatus(s.characterCount(), s.maxCharacters(), s.galleryCount(), s.maxGalleryPhotos(),
+				aiHealth.problem().orElse(null));
 	}
 
 	@GetMapping("/guestbook")

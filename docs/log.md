@@ -6,8 +6,14 @@ type: Log
 
 <!-- 최신 날짜가 위. 한 줄에 무엇을, 어느 문서에, 근거가 무엇인지. -->
 
+## 2026-12-08
+
+* **Update**: `tools/character-art/README.md` 2-1 — 신랑·신부 대기 애니메이션을 `idle.py` 로 (AI 자세 몇 개 + 고른 정지 그림, 머리 폭·발 위치 맞추기). 근거: 사용자 요청.
+
 ## 2026-12-07
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·7·8·10·15장 — AI 사용 불가(402 크레딧 소진, 401/403)는 재시도하지 않고 `AI_UNAVAILABLE`, 이 실패는 다시 만들기 횟수를 깎지 않음, 관리자 현황 AI 경고(`AiHealth`). 근거: 개발 중 실제 크레딧 소진.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8장 — 캐릭터 프롬프트 v9: 도트를 굵게(약 40블록), 24색 이내, 부드러운 명암 문장 제거 (실제 호출 확인 전). 근거: 사용자 요청.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 7·10·12장 — 서버 잠금 `CHARACTER_CREATION`(값이 없으면 닫힘, 새로 만들기만 409 `CREATION_CLOSED`). 근거: 사용자 요청 (하객 화면 잠금은 버튼만 막아 API 로 AI 비용을 쓸 수 있었다).
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·9·10·12·13장 — 저장소를 `STORAGE=local|r2` 로 고르게(`R2StorageService`), `private/` 키는 비공개(R2 별도 버킷, 로컬 `/files` 404), 캐릭터 그림은 만들 때마다 새 이름 + 1년 캐시, 저장소를 바꾸면 예전 파일을 옮겨야 함. 근거: 사용자 요청, 실제 R2 개발 버킷으로 확인.
 

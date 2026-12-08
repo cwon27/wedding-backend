@@ -35,6 +35,7 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.wedding.guestbook.generation.AiUnavailableException;
 import com.wedding.guestbook.generation.CandidateGenerator;
 import com.wedding.guestbook.generation.FakeImageGenerator;
 import com.wedding.guestbook.generation.ImagePostProcessor;
@@ -126,6 +127,16 @@ class CharacterGenerationProcessorTest {
 		assertThat(slots()).isEmpty();
 		assertThat(character.getStatus()).isEqualTo(CharacterStatus.PENDING_CANDIDATES);
 		assertThat(character.getPhotoKey()).isEqualTo(PHOTO_KEY); // 재시도에 필요해서 남긴다
+	}
+
+	@Test
+	void AI_를_쓸_수_없으면_그_예외를_그대로_알린다() {
+		// 크레딧 소진은 다시 해도 소용없다: 워커가 알아보고 재시도하지 않게 일반 실패로 감싸지 않는다
+		generator.failWith.put(0, new AiUnavailableException(402));
+
+		assertThatThrownBy(() -> processor.generateCandidates(character.getId()))
+				.isInstanceOf(AiUnavailableException.class);
+		assertThat(character.getPhotoKey()).isEqualTo(PHOTO_KEY); // 충전 뒤 같은 사진으로 다시 만들 수 있게 남긴다
 	}
 
 	@Test

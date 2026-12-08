@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.http.MediaType;
+
+import com.wedding.guestbook.generation.AiUnavailableException;
 import org.springframework.web.client.RestClient;
 
 import com.wedding.guestbook.config.AppProperties;
@@ -19,6 +21,9 @@ import com.wedding.guestbook.config.AppProperties;
  * HTTP 오류(429, 5xx 등)는 그대로 올려서 워커가 재시도하게 한다.
  */
 public class GeminiClient {
+
+	/** 다시 해도 소용없는 응답: 402 선불 크레딧 소진, 401 키 잘못됨, 403 권한 없음 */
+	private static final java.util.Set<Integer> UNAVAILABLE_STATUSES = java.util.Set.of(401, 402, 403);
 
 	/** 보낼 그림 한 장. 프롬프트가 "IMAGE 1, IMAGE 2 …" 로 부르므로 순서가 곧 역할이다 */
 	public record Image(String mimeType, byte[] data) {
@@ -64,6 +69,11 @@ public class GeminiClient {
 				.contentType(MediaType.APPLICATION_JSON)
 				.body(body)
 				.retrieve()
+				// 크레딧 소진(402)·키/권한 문제(401, 403)는 다시 해도 소용없다 → 워커가 재시도하지 않고 하객 횟수도 깎지 않게 따로 알린다.
+				// 응답 본문은 담지 않는다 (상태 코드면 충분하고, 오류 기록이 길어지지 않게)
+				.onStatus(status -> UNAVAILABLE_STATUSES.contains(status.value()), (request, errorResponse) -> {
+					throw new AiUnavailableException(errorResponse.getStatusCode().value());
+				})
 				.body(InteractionResponse.class);
 
 		return lastImage(response).map(Base64.getDecoder()::decode);

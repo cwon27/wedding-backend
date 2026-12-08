@@ -22,6 +22,7 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import com.wedding.guestbook.config.AppProperties;
+import com.wedding.guestbook.generation.AiUnavailableException;
 import com.wedding.guestbook.generation.PhotoRejectedException;
 
 /**
@@ -73,8 +74,18 @@ class GeminiCandidateGeneratorTest {
 				// 전신 셀카를 보내면 머리가 작고 몸이 긴 캐릭터가 나왔다 → 비율을 숫자로 못 박는다
 				.contains("CHIBI PROPORTIONS", "between 45% and 50%")
 				// 사용자가 고른 후보처럼 굵은 도트: 매끈한 일러스트처럼 나온 후보가 있었다 → 목표 모습을 구체적으로
-				.contains("THE TARGET LOOK", "about 48", "one block thick", "2 or 3 flat shades")
+				.contains("THE TARGET LOOK", "one block thick", "2 or 3 flat shades")
 				.doesNotContain("gentle smile", "groom in a tuxedo"); // 표정은 사진을 따른다 (모두 같은 미소가 되지 않게)
+	}
+
+	@Test
+	void 프롬프트는_도트_느낌을_강하게_요청하고_부드러운_명암을_요청하지_않는다() {
+		// v9: "도트 느낌이 약하다" — 블록을 굵게(키 48 → 40블록), 색 수 제한, 질감·디더링 금지
+		assertThat(GeminiCandidateGenerator.PROMPT)
+				.contains("about 40 blocks tall", "at most about 24 colors", "no dithering")
+				// v8 에는 "평면 2~3단" 과 "여러 톤·부드러운 셀 명암" 이 같이 있어 AI 가 부드러운 쪽으로 그렸다.
+				// 블록 크기도 "48블록" 과 "폭의 1/64" 로 두 번 다르게 적혀 있었다
+				.doesNotContain("soft cel shading", "several tones and highlights", "1/64", "about 48");
 	}
 
 	@Test
@@ -136,6 +147,19 @@ class GeminiCandidateGeneratorTest {
 		assertThatThrownBy(() -> generator.generateCandidate(PHOTO, "image/jpeg", 0))
 				.isInstanceOf(HttpClientErrorException.class)
 				.isNotInstanceOf(PhotoRejectedException.class);
+	}
+
+	@Test
+	void 크레딧_소진이나_키_권한_문제는_다시_해도_소용없는_오류로_알린다() {
+		// 2026-12-07 실제로 선불 크레딧이 떨어져 402 가 왔는데, 일시 오류로 보고 3번씩 재시도하고 하객의 다시 만들기 횟수를 깎았다
+		for (HttpStatus status : new HttpStatus[] { HttpStatus.PAYMENT_REQUIRED, HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN }) {
+			server.reset();
+			server.expect(requestTo(URL)).andRespond(withStatus(status));
+
+			assertThatThrownBy(() -> generator.generateCandidate(PHOTO, "image/jpeg", 0))
+					.isInstanceOf(AiUnavailableException.class)
+					.extracting("httpStatus").isEqualTo(status.value());
+		}
 	}
 
 	@Test

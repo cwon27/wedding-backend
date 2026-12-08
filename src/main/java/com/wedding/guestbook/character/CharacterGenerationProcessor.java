@@ -14,6 +14,7 @@ import java.util.stream.IntStream;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.wedding.guestbook.generation.AiUnavailableException;
 import com.wedding.guestbook.generation.CandidateGenerator;
 import com.wedding.guestbook.generation.ImagePostProcessor;
 import com.wedding.guestbook.generation.WebpEncoder;
@@ -80,6 +81,13 @@ public class CharacterGenerationProcessor {
 				catch (CompletionException e) {
 					failures.add(e.getCause() instanceof RuntimeException cause ? cause : e);
 				}
+			}
+		}
+
+		// AI 를 쓸 수 없으면(크레딧 소진 등) 그대로 알린다 — 일반 실패로 감싸면 워커가 알아보지 못하고 재시도한다
+		for (RuntimeException failure : failures) {
+			if (failure instanceof AiUnavailableException unavailable) {
+				throw unavailable;
 			}
 		}
 

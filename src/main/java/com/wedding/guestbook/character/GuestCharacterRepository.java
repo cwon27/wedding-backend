@@ -58,4 +58,17 @@ public interface GuestCharacterRepository extends JpaRepository<GuestCharacter, 
 			  and c.retryCount < :maxRetries
 			""")
 	int startRetry(UUID id, CharacterStatus to, int maxRetries, OffsetDateTime now);
+
+	/**
+	 * AI 를 쓸 수 없어서(AI_UNAVAILABLE) 실패한 캐릭터의 다시 만들기: 횟수를 올리지도 검사하지도 않는다 (하객 잘못이 아니다).
+	 * 실패 이유도 WHERE 에 넣어서, 다른 이유로 실패한 캐릭터는 이 길로 횟수를 피해 가지 못한다. 연타해도 한 번만 성공한다
+	 */
+	@Modifying(clearAutomatically = true, flushAutomatically = true)
+	@Query("""
+			update GuestCharacter c
+			set c.status = :to, c.failureReason = null, c.updatedAt = :now
+			where c.id = :id and c.status = com.wedding.guestbook.character.CharacterStatus.FAILED
+			  and c.failureReason = com.wedding.guestbook.character.FailureReason.AI_UNAVAILABLE
+			""")
+	int startRetryWithoutCount(UUID id, CharacterStatus to, OffsetDateTime now);
 }

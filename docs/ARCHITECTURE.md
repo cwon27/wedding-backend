@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-07T05:20:00Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-07T20:30:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -250,6 +250,7 @@ FAILED 에는 이유(`failure_reason`)가 붙는다. 하객 화면은 이 값으
 |---|---|---|
 | `PHOTO_REJECTED` | AI 가 사진을 거절 (응답에 이미지 없음, 대부분 안전 정책) | 같은 사진은 소용없어서 **새 사진 필수** |
 | `SERVICE_ERROR` | 시간 초과, 요청 몰림, AI 서버 오류로 재시도 3번 다 실패 | 같은 사진으로 다시 (원하면 새 사진도 가능) |
+| `AI_UNAVAILABLE` | AI 를 지금 쓸 수 없다: 선불 크레딧 소진(402), API 키·권한 문제(401, 403). 재시도 없이 바로 | 같은 사진으로 다시. **횟수를 깎지 않고, 5번을 다 썼어도 가능** (하객 잘못이 아니다) |
 
 후보 단계에서 포기했더라도 **후보가 한 장이라도 저장돼 있으면 FAILED 가 아니라 CHOOSING** 으로 보낸다. 돈 들인 결과를 버리지 않는다.
 
@@ -405,6 +406,8 @@ jobs.save(queue(id, spriteStage ? SPRITE : CANDIDATES));
 - **후보 단계, 같은 사진**: 이미 저장된 후보 칸은 그대로 두고 빠진 칸만 만든다 (아래 처리기 참고).
 - **후보 단계, 새 사진**: 이전 사진의 후보와 섞이면 안 되니 후보를 지우고 처음부터 만든다.
 - 횟수 검사(`retry_count < 2`)와 상태 검사(`FAILED`)를 UPDATE 의 WHERE 에 넣어, 두 요청이 동시에 와도 하나만 성공한다.
+- **`AI_UNAVAILABLE` 로 실패했으면 횟수를 세지 않는다** (`startRetryWithoutCount`): 횟수를 검사하지도 올리지도 않고, 대신 WHERE 에 실패 이유를 넣어 다른 이유로 실패한 캐릭터가 이 길로 횟수를 피해 가지 못하게 했다.
+  2026-12-07 개발 중 실제로 크레딧이 떨어졌을 때, 402 를 일시 오류로 보고 작업마다 3번 재시도했고 하객이 "다시 시도" 를 누를 때마다 5번 중 1번씩 깎였다. 예식 날 이러면 하객들이 기회를 다 쓰고 "신랑·신부에게 문의" 까지 간다.
   실제로 두 번 동시에 보내 200 / 409 를 확인했다.
 - `@Modifying(clearAutomatically = true)`: UPDATE 쿼리는 JPA 가 메모리에 들고 있는 엔티티를 바꾸지 않는다.
   이 옵션으로 메모리를 비워서, 바로 뒤에 같은 캐릭터를 다시 읽으면 DB 의 새 값을 보게 한다.
@@ -454,7 +457,7 @@ public void poll() {
         // ③ 짧은 트랜잭션: 완료 표시
         tx.executeWithoutResult(status -> jobs.findById(job.getId()).ifPresent(GenerationJob::finish));
     } catch (RuntimeException e) {
-        // 사진 거절(PhotoRejectedException): 재시도해도 결과가 같아서 바로 FAILED (돈 아끼기)
+        // 사진 거절(PhotoRejectedException), AI 사용 불가(AiUnavailableException: 크레딧 소진 등): 재시도해도 결과가 같아서 바로 FAILED
         // 그 밖의 오류: 시도 횟수가 남았으면 다시 QUEUED, 3번 다 실패하면 FAILED
         // 포기하면 processor.giveUp(캐릭터, PHOTO_REJECTED | SERVICE_ERROR)
     }
@@ -625,7 +628,11 @@ CandidateGenerator candidateGenerator(AppProperties props, RestClient.Builder re
     ⑤ 전신 거울 셀카에서 머리가 작고 몸이 긴 후보가 나와(머리 폭/키 0.39) "CHIBI PROPORTIONS — 머리 폭은 키의 약 45%, 사진 비율은 무시" 를 넣었다 → 0.47 (프롬프트 v7).
     ⑥ 같은 사진 4장 중 사용자가 1장(굵은 도트, 0.49)만 마음에 들어 했다 — 나머지는 머리가 작거나(0.43) 너무 크거나(0.54) 매끈한 일러스트 같았다.
     "THE TARGET LOOK"(키 약 48 블록, 한 블록 두께 외곽선, 재질마다 2~3 단색, 계단 모양 가장자리, 틀린 예)과 머리 크기 범위(45~50%, 머리 높이 40%,
-    회색 머리보다 커지지 않게)를 넣었다 → 사진 4장 x 2번 = 8장 모두 굵은 도트, 머리 비율 0.44~0.49 (지금 방식, 프롬프트 v8).
+    회색 머리보다 커지지 않게)를 넣었다 → 사진 4장 x 2번 = 8장 모두 굵은 도트, 머리 비율 0.44~0.49 (프롬프트 v8).
+    ⑦ 사용자: "픽셀(도트) 느낌이 많이 안 난다" (2026-12-07). v8 에는 "재질마다 평면 2~3단" 과 "머리 여러 톤·옷 여러 명암·부드러운 셀 명암" 이 같이 있었고,
+    블록 크기도 "키 48블록" 과 "폭의 1/64" 로 두 번 다르게 적혀 있었다. 부드러운 쪽 문장을 빼고 한 가지로 맞추고, 블록을 굵게(키 약 40블록), 캐릭터 전체 약 24색 이내,
+    질감·노이즈·디더링 금지를 넣었다 (프롬프트 v9, **실제 호출로 아직 확인하지 않음**). 블록이 굵을수록 얼굴에 쓸 블록이 줄어 닮은 정도가 떨어질 수 있다.
+    도트가 흐려지는 다른 원인은 후처리다: 1024px 그림을 192px 로 부드럽게 줄이면 블록이 약 4px 이 되고 경계가 흐려진다 (진짜 도트로 줄이기·도트 격자 맞추기는 얼굴이 깨지거나 화질이 나빠져 버렸다).
   - 순서가 바뀌면 역할이 뒤집히므로 테스트가 `input[1]` = 사진, `input[2]` = 몸통, `input[3]` = 그림체를 확인한다. 참고 그림이 없으면 서버가 시작하지 않는다.
 - **사진에서 가져오는 것**: 표정(모두 같은 미소가 되지 않게 사진 속 표정 그대로), 머리, 얼굴 특징, 옷 종류·색·무늬, 액세서리.
   **글자·숫자·로고는 어디에도 그리지 않는다** (브랜드 티셔츠의 글자가 그대로 나왔었다). 앉았거나 잘린 사진도 템플릿 자세로 서 있게, 없는 부분은 지어낸다.
@@ -644,6 +651,8 @@ CandidateGenerator candidateGenerator(AppProperties props, RestClient.Builder re
   - 2K 인 이유: 1K 한 장에 6명이면 한 명이 370px 남짓이라 192px 로 줄이면 후보보다 도트가 흐렸다. 2K 는 한 명이 740px 남짓.
 - 프롬프트(v11)에서 못 박는 것: 얼굴·머리는 IMAGE 1 그대로, 첫 칸은 IMAGE 1 그대로(정지), **상체(머리~허리) 크기는 모든 칸 같게**(칸마다 몸통 길이가 달라 걸을 때 상체가 커졌다 작아졌다 했다),
   **IMAGE 1 과 같은 큰 도트와 굵은 외곽선**, 템플릿과 같은 방향(왼쪽), 마젠타 배경.
+- **402·401·403 은 `AiUnavailableException`** (`GeminiClient.onStatus`): 크레딧 소진·키·권한 문제는 다시 해도 소용없어서 워커가 재시도하지 않고 `AI_UNAVAILABLE` 로 실패시킨다.
+  `AiHealth` 가 이 상태를 기억해 관리자 현황(`aiProblem`)에 "AI 크레딧이 떨어졌어요…" 경고를 띄우고, 생성이 한 번이라도 성공하면 내린다 (서버 메모리, 처음 알게 된 시각 유지). 429(요청 몰림)는 잠시 뒤 풀리는 경우가 많아 지금처럼 재시도한다.
 - 응답에 그림이 없으면 `IllegalStateException` — 후보와 달리 사진이 아니라 우리가 만든 캐릭터를 보내서 거절될 이유가 적다. 일시적 실패로 보고 워커가 다시 시도한다.
 - 포즈 템플릿은 사용자가 예시 걸음을 보며 고른 포즈로, 우리 캐릭터를 AI 로 그린 결과를 회색 실루엣으로 만든 것이다 (예시 사이트 그림은 쓰지 않는다. 만드는 법은 `tools/character-art/README.md`).
 
@@ -760,14 +769,14 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `FakeImageGeneratorTest` | 가짜 후보가 64px 꼬마 비율(비율 검사 통과)인지, 가짜 걷기가 3x2 한 장이라 같은 후처리로 12칸 시트가 되는지 |
 | `WalkSheetTest` | 칸마다 크기·다리 길이·방향을 섞은 가짜 6포즈로: 배치표 순서, 모든 칸이 후보와 같은 키·같은 머리 폭·발이 바닥, 모두 오른쪽 보기, 작은 보라 틈 제거, 머리 비율로 길쭉한 후보 알아보기 |
 | `GeminiSpriteSheetGeneratorTest` | 캐릭터 다음에 포즈 템플릿, 3:2 2K 요청, JPEG/PNG 형식 알아내기, 이미지 없음 = 재시도할 수 있는 오류, 프롬프트(상체 크기·도트·방향), 템플릿 없으면 시작 거부 |
-| `CharacterGenerationProcessorTest` | 빠진 칸만 다시 만들기, AI 원본 같이 저장, 머리 비율이 틀린 칸만 한 번 더(최대 2장), 걷기는 고른 후보의 AI 원본으로(없으면 후보 그림), 후보·걷기 시트를 무손실 WebP(`image/webp`)로 만들 때마다 새 이름으로 저장, 걷기 시트를 다시 만들면 예전 파일 삭제, AI 원본은 비공개 키(확장자와 상관없이), 성공한 장 보관, 일부 거절이면 있는 후보로 고르기, 모두 거절이면 거절 예외, 포기 시 처리, 원본 사진 삭제 시점 |
+| `CharacterGenerationProcessorTest` | 빠진 칸만 다시 만들기, AI 사용 불가 예외는 감싸지 않고 그대로, AI 원본 같이 저장, 머리 비율이 틀린 칸만 한 번 더(최대 2장), 걷기는 고른 후보의 AI 원본으로(없으면 후보 그림), 후보·걷기 시트를 무손실 WebP(`image/webp`)로 만들 때마다 새 이름으로 저장, 걷기 시트를 다시 만들면 예전 파일 삭제, AI 원본은 비공개 키(확장자와 상관없이), 성공한 장 보관, 일부 거절이면 있는 후보로 고르기, 모두 거절이면 거절 예외, 포기 시 처리, 원본 사진 삭제 시점 |
 | `GuestCharacterTest` | 다시 만들기 횟수(5), 실패 이유, 사진 떼어 내기 |
 | `CharacterServiceTest` | 서버 잠금(닫혀 있거나 값이 없으면 `CREATION_CLOSED`, 사진 저장 전; 오타 값이면 시작 거부), 사진만으로 만들기 시작, 필수 동의 없으면 `CONSENT_REQUIRED`(사진 저장 전), 동의 시각·포트폴리오 동의 저장, 포트폴리오는 선택, AI 작업 자리가 다 차면 `GENERATION_BUSY`, 사진 없으면 `PHOTO_REQUIRED`, 고를 때 이름·메시지 저장, 빈 이름·메시지 거절, 이름 10자·메시지 50자 경계(공백 제외), 만드는 중에도 저장된 후보부터 내려주기, 관리자 삭제(표시만, 내용·파일 그대로), 만드는 중에도 삭제 가능, 관리자 목록에서 삭제한 것 빼기, 보관 기간 끝 포트폴리오 비동의·관리자 삭제 캐릭터를 소프트 삭제(행 유지, 이름·메시지·그림 경로 null, 후보 행도 유지) + 파일 삭제, 없는 캐릭터 404 |
 | `R2StorageServiceTest` | 키로 버킷 고르기(`private/` → 비공개), 캐릭터 그림 1년 캐시·웨딩 사진과 비공개는 no-store, 공개 주소, 비공개 키는 공개 주소 거부, 설정값이 비면 시작 거부 (S3 클라이언트는 가짜) |
 | `LocalStorageServiceTest` | 갤러리 캐시 규칙, `private/` 경로는 `/files` 로 안 내려줌, 비공개 키는 공개 주소 거부 |
 | `WebpEncoderTest` | PNG → WebP 파일(RIFF/WEBP 머리), 무손실이라 투명도까지 픽셀이 그대로, 이미지가 아니면 예외 |
 | `ImagePostProcessorTest` | 배경 제거, 자르기, 바닥 정렬, 외곽선 안쪽 색 보존, 갇힌 틈 둘레의 보라 빼기, 피부만 0.18 밝히기(머리·옷 그대로), 작은 이미지 확대 금지 |
-| `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 사진 다음에 몸통 템플릿·그림체 참고를 순서대로 보내는지, 프롬프트(얼굴 없는 몸통, 얼굴은 사진에서만, 꼬마 비율 45%, 사진 속 표정, 글자 금지), 참고 그림 없으면 시작 거부, 응답 해석, 이미지 없음 = 사진 거절, HTTP 오류는 재시도 대상, 키 누락 |
+| `GeminiCandidateGeneratorTest` | 가짜 서버(`MockRestServiceServer`)로 문서대로 요청하는지, 사진 다음에 몸통 템플릿·그림체 참고를 순서대로 보내는지, 프롬프트(얼굴 없는 몸통, 얼굴은 사진에서만, 꼬마 비율 45%, 사진 속 표정, 글자 금지), 참고 그림 없으면 시작 거부, 응답 해석, 이미지 없음 = 사진 거절, HTTP 오류(429 등)는 재시도 대상, 402·401·403 은 `AiUnavailableException`, 도트 느낌 프롬프트(v9, 부드러운 명암 문장 없음), 키 누락 |
 | `DeviceIdFilterTest` | 쿠키 우선, 쿠키만 지웠으면 사본으로 같은 ID 되살리기, 형식이 틀린 사본 무시, 응답에 ID 싣기 |
 | `MyCharacterResponseTest` | 사진이 남았으면 `hasPhoto`, 지워졌으면 아님 |
 | `CharacterResponseTest` | 삭제한 캐릭터는 이름·메시지·그림을 빼고 흔적만 내려주기 |
@@ -775,7 +784,8 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `PurgeTargetsQueryTest` | 지울 대상 조회문에 "포트폴리오 비동의 또는 관리자 삭제" 두 조건이 다 있는지 (실제 DB 테스트가 없어 문장만 확인) |
 | `GuestbookServiceTest` | 웨딩 사진 20장 상한, 사진 순서 저장·오래된 목록 거절·새 사진은 맨 뒤, 신랑·신부 멘트 공백 정리·빈 값은 null·100자까지 저장·초과 거절 |
 | `ErrorSummaryTest` | 오류 응답(HTTP 400 본문)·원인 예외에 섞인 사진 Base64 를 지우는지, 300자로 자르는지, 오류 종류·메시지는 남기는지 |
-| `GenerationWorkerTest` | 대기 작업이 많아도 동시에 3개까지만, 하나 끝나면 그 자리에 다음 작업, 대기 작업이 없으면 자리를 돌려줌 |
+| `GenerationWorkerTest` | 대기 작업이 많아도 동시에 3개까지만, 하나 끝나면 그 자리에 다음 작업, 대기 작업이 없으면 자리를 돌려줌, AI 사용 불가면 재시도 없이 바로 `AI_UNAVAILABLE` + 관리자 경고, 생성이 성공하면 경고 내림 |
+| `AiHealthTest` | 크레딧 소진·키 문제별 문구, 계속 실패해도 처음 시각 유지, 성공하면 내림 |
 | `FailedPhotoCleanupTest` | 실패한 지 1시간 지난 캐릭터의 사진을 DB 와 저장소에서 지움 |
 | `GenerationJobTest` | 실패와 멈춤 복구가 같은 재시도 규칙(최대 3회)을 따르는지, 사진 거절은 바로 FAILED |
 
@@ -887,7 +897,7 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 |---|---|---|
 | `GET /api/guestbook` | 하객 화면 | 예식 정보: 이름, 일시, 장소·주소, 지하철·버스·주차, 양가 계좌 목록, 신랑·신부 말풍선 멘트 |
 | `GET /api/gallery` | 하객 화면 | 웨딩 사진 목록 (최대 20장) |
-| `GET /api/admin/status` | 관리자 | 캐릭터 수 / 상한(200), 사진 수 / 상한(20) |
+| `GET /api/admin/status` | 관리자 | 캐릭터 수 / 상한(200), 사진 수 / 상한(20), AI 경고(`aiProblem`: 크레딧 소진·키 문제면 문구와 시각, 아니면 null) |
 | `GET`, `PUT /api/admin/guestbook` | 관리자 | 예식 정보 읽기 / 저장 |
 | `POST /api/admin/gallery` (multipart) | 관리자 | 사진 추가. 20장이 차면 409 `GALLERY_FULL` |
 | `DELETE /api/admin/gallery/{id}` | 관리자 | 사진 삭제 (파일도 지움) |

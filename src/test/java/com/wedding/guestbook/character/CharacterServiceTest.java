@@ -3,6 +3,7 @@ package com.wedding.guestbook.character;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyShort;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -317,6 +318,34 @@ class CharacterServiceTest {
 		verify(candidates, never()).deleteAll(any());
 		CharacterCandidate candidate = candidates.findByCharacterIdAndRoundOrderBySlot(done.getId(), (short) 0).getFirst();
 		assertThat(candidate.getImageKey()).isNull();
+	}
+
+	@Test
+	void AI_를_쓸_수_없어서_실패했으면_횟수를_깎지_않고_다_썼어도_다시_시도할_수_있다() {
+		// 하객 잘못이 아니다 (크레딧 소진·키 문제). 충전 뒤 다시 누르면 된다
+		GuestCharacter failed = existing(CharacterStatus.FAILED);
+		ReflectionTestUtils.setField(failed, "failureReason", FailureReason.AI_UNAVAILABLE);
+		ReflectionTestUtils.setField(failed, "retryCount", GuestCharacter.MAX_RETRIES); // 이미 다 썼다
+		ReflectionTestUtils.setField(failed, "imageKey", "characters/x/candidates/0-0.webp"); // 걷기 단계 (사진 필요 없음)
+		when(characters.startRetryWithoutCount(eq(failed.getId()), eq(CharacterStatus.PENDING_SPRITE), any())).thenReturn(1);
+
+		service.retry(DEVICE, null);
+
+		verify(characters, never()).startRetry(any(), any(), anyInt(), any());
+		ArgumentCaptor<GenerationJob> job = ArgumentCaptor.forClass(GenerationJob.class);
+		verify(jobs).save(job.capture());
+		assertThat(job.getValue().getType()).isEqualTo(GenerationJob.Type.SPRITE);
+	}
+
+	@Test
+	void 일시_오류로_실패했고_횟수를_다_썼으면_다시_시도할_수_없다() {
+		GuestCharacter failed = existing(CharacterStatus.FAILED);
+		ReflectionTestUtils.setField(failed, "failureReason", FailureReason.SERVICE_ERROR);
+		ReflectionTestUtils.setField(failed, "retryCount", GuestCharacter.MAX_RETRIES);
+
+		assertThatThrownBy(() -> service.retry(DEVICE, null))
+				.isInstanceOf(ApiException.class)
+				.extracting("code").isEqualTo("NO_RETRIES_LEFT");
 	}
 
 	/** 다 만든 캐릭터: 후보 0번을 골라 걷기 시트까지 있다 */

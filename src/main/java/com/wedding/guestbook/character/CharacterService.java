@@ -133,7 +133,9 @@ public class CharacterService {
 		if (character.getStatus() != CharacterStatus.FAILED) {
 			throw ApiException.conflict("NOT_FAILED", "지금은 다시 만들 수 없어요.");
 		}
-		if (character.retriesLeft() == 0) {
+		// AI 를 쓸 수 없어서(크레딧 소진 등) 실패했으면 하객 잘못이 아니라 횟수를 깎지도 검사하지도 않는다
+		boolean free = character.getFailureReason() == FailureReason.AI_UNAVAILABLE;
+		if (!free && character.retriesLeft() == 0) {
 			// 하객 화면의 실패 화면 문구와 같게 (다 쓰면 화면이 버튼 대신 이 문구를 보여 준다)
 			throw ApiException.conflict("NO_RETRIES_LEFT", "다시 만들기를 모두 사용했어요. 캐릭터 생성은 신랑·신부에게 문의해주세요.");
 		}
@@ -149,7 +151,10 @@ public class CharacterService {
 		String oldPhotoKey = character.getPhotoKey();
 		CharacterStatus to = spriteStage ? CharacterStatus.PENDING_SPRITE : CharacterStatus.PENDING_CANDIDATES;
 		// 조건부 UPDATE: 연타해도 한 번만 성공한다
-		if (characters.startRetry(id, to, GuestCharacter.MAX_RETRIES, OffsetDateTime.now()) == 0) {
+		int updated = free
+				? characters.startRetryWithoutCount(id, to, OffsetDateTime.now())
+				: characters.startRetry(id, to, GuestCharacter.MAX_RETRIES, OffsetDateTime.now());
+		if (updated == 0) {
 			throw ApiException.conflict("NOT_FAILED", "지금은 다시 만들 수 없어요.");
 		}
 

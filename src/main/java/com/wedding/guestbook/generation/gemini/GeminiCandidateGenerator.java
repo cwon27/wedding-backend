@@ -45,14 +45,16 @@ public class GeminiCandidateGenerator implements CandidateGenerator {
 
 			THE TARGET LOOK (check the result against this list before you answer)
 			- A classic 16-bit RPG game sprite that was drawn small and scaled up: the whole character is
-			  built from big square pixel blocks. From the top of the hair to the soles it is about 48
-			  blocks tall and about 24 blocks wide, so every block is clearly visible.
-			- Every edge and curve is a clean stair-step of whole blocks. No smooth curves, no thin lines,
-			  no lines thinner than one block, no anti-aliasing, no blur.
+			  built from big square pixel blocks. From the top of the hair to the soles it is about 40 blocks tall
+			  and about 20 blocks wide, so every single block is clearly visible as a square.
+			- Every block is one solid color. Every edge and curve is a clean stair-step of whole blocks.
+			  No smooth curves, no thin lines, no lines thinner than one block, no anti-aliasing, no blur,
+			  no texture, no noise, no dithering, no gradients inside a block.
+			- A small limited palette like an old game console: the whole character uses at most about 24 colors.
 			- A continuous dark outline exactly one block thick around the whole character, the same as
 			  in IMAGE 2 and IMAGE 3.
 			- Flat colors: each material (skin, hair, each piece of clothing) uses only 2 or 3 flat shades
-			  with hard edges between them. No gradients, no airbrush, no soft painted shading.
+			  with hard stair-step edges between them. No gradients, no airbrush, no soft painted shading.
 			- Eyes, eyebrows, mouth and blush are drawn with only a few blocks each, like IMAGE 3.
 			- It is WRONG if the result looks like a smooth anime illustration, a vector drawing or a 3D
 			  render, if the details are finer than the references, if the head is small on a long body,
@@ -87,14 +89,14 @@ public class GeminiCandidateGenerator implements CandidateGenerator {
 			  no flower on the chest.
 
 			MATCH THE ART STYLE OF IMAGE 2 AND IMAGE 3
-			- Same pixel size: the whole character is drawn with big square pixel blocks, about 1/64 of
-			  the image width each, the same as in IMAGE 2 and IMAGE 3. The pixel blocks and the dark
-			  outline must be just as coarse, thick and clearly visible as in the references. Do not draw finer details, thinner lines or smoother
-			  shading than the references. It must clearly read as pixel art, not as a smooth illustration.
-			- Same face rendering: large eyes with highlights and dark upper lashes, defined eyebrows,
-			  a small nose, light blush on the cheeks and a clearly drawn mouth.
-			- Hair with several tones and highlights; clothes with several shading tones and folds;
-			  the same soft cel shading and natural colors as the references.
+			- Same pixel size: the whole character is drawn with big square pixel blocks of the size given in
+			  THE TARGET LOOK. The pixel blocks and the dark outline must be at least as coarse, thick and
+			  clearly visible as in the references, never finer. Do not draw finer details, thinner lines or
+			  smoother shading than the references. It must clearly read as pixel art, not as a smooth illustration.
+			- Same face rendering, built from blocks: large eyes with a one-block highlight and dark upper
+			  lashes, defined eyebrows, a small nose, light blush on the cheeks and a clearly drawn mouth.
+			- Hair: 2 or 3 flat tones plus a highlight made of whole blocks. Clothes: 2 or 3 flat shades with
+			  stair-step folds. Natural colors like the references, but always flat blocks, never smooth shading.
 			- From IMAGE 3 take ONLY the drawing technique (how eyes, lashes, blush and shading are
 			  drawn). Never copy its face shape, eyes, hairstyle, wedding dress, veil, tiara or bouquet.
 

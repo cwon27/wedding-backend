@@ -3,6 +3,7 @@ package com.wedding.guestbook.generation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -22,6 +23,7 @@ import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.wedding.guestbook.character.CharacterGenerationProcessor;
+import com.wedding.guestbook.character.FailureReason;
 
 /**
  * 워커는 AI 작업을 동시에 CONCURRENCY(3)개까지만 처리한다.
@@ -32,7 +34,8 @@ class GenerationWorkerTest {
 	private final GenerationJobRepository jobs = mock(GenerationJobRepository.class);
 	private final CharacterGenerationProcessor processor = mock(CharacterGenerationProcessor.class);
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
-	private final GenerationWorker worker = new GenerationWorker(jobs, processor, new DirectTransactionTemplate(), executor);
+	private final AiHealth aiHealth = new AiHealth();
+	private final GenerationWorker worker = new GenerationWorker(jobs, processor, new DirectTransactionTemplate(), executor, aiHealth);
 
 	@AfterEach
 	void tearDown() {
@@ -91,6 +94,35 @@ class GenerationWorkerTest {
 	}
 
 	/** 실제 트랜잭션 없이 콜백만 실행 */
+	@Test
+	void AI_를_쓸_수_없으면_재시도하지_않고_바로_실패시키고_관리자에게_알린다() throws Exception {
+		GenerationJob job = GenerationJob.queue(UUID.randomUUID(), GenerationJob.Type.CANDIDATES);
+		when(jobs.lockNextQueued()).thenReturn(Optional.of(job), Optional.empty());
+		when(jobs.findById(any())).thenReturn(Optional.of(job));
+		doThrow(new AiUnavailableException(402)).when(processor).generateCandidates(job.getCharacterId());
+
+		worker.poll();
+		Thread.sleep(300);
+
+		assertThat(job.getStatus()).isEqualTo(GenerationJob.Status.FAILED); // 첫 시도에서 바로 (3번 재시도하지 않는다)
+		assertThat(job.getAttempts()).isEqualTo(1);
+		Mockito.verify(processor).giveUp(job.getCharacterId(), FailureReason.AI_UNAVAILABLE);
+		assertThat(aiHealth.problem()).isPresent();
+	}
+
+	@Test
+	void 생성이_한_번이라도_성공하면_관리자_경고를_내린다() throws Exception {
+		aiHealth.unavailable(402);
+		GenerationJob job = GenerationJob.queue(UUID.randomUUID(), GenerationJob.Type.CANDIDATES);
+		when(jobs.lockNextQueued()).thenReturn(Optional.of(job), Optional.empty());
+		when(jobs.findById(any())).thenReturn(Optional.of(job));
+
+		worker.poll();
+		Thread.sleep(300);
+
+		assertThat(aiHealth.problem()).isEmpty();
+	}
+
 	private static class DirectTransactionTemplate extends TransactionTemplate {
 		@Override
 		public <T> T execute(TransactionCallback<T> action) {
