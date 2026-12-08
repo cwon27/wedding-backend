@@ -47,12 +47,11 @@ final class WalkSheetAssembler {
 		// 후보가 캔버스에서 차지하는 비율 그대로 192px 칸에 (가짜 생성기의 64px 후보도 같은 비율로 커진다)
 		int height = (int) Math.round(body.getHeight() * (double) CHARACTER_SIZE / candidate.getHeight());
 
+		// 머리 폭은 후보 기준: 후보는 머리 크기를 신랑 비율로 맞췄는데(HeadNormalizer) 걷기 그림은 맞추기 전의 AI 원본을 보고 그려서,
+		// 첫 칸(정지)의 머리를 기준으로 하면 서 있을 때와 걸을 때 머리 크기가 달랐다. 첫 칸도 다른 칸처럼 맞춘다
+		int headWidth = (int) Math.round(headSpan(body)[2] * (double) height / body.getHeight());
 		List<BufferedImage> frames = new ArrayList<>();
-		BufferedImage still = cells.getFirst();
-		frames.add(ImagePostProcessor.resize(still,
-				Math.max(1, (int) Math.round(still.getWidth() * (double) height / still.getHeight())), height));
-		int headWidth = headSpan(frames.getFirst())[2];
-		for (BufferedImage cell : cells.subList(1, cells.size())) {
+		for (BufferedImage cell : cells) {
 			frames.add(fit(cell, headWidth, height));
 		}
 

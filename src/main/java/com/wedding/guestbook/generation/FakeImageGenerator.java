@@ -44,14 +44,14 @@ public class FakeImageGenerator implements CandidateGenerator, SpriteSheetGenera
 		return png(sheet);
 	}
 
-	/** 신랑·신부처럼 머리가 큰 꼬마 비율 (머리 폭 26 / 키 54 ≈ 0.48). 비율 검사(headRatioOk)를 통과해야 개발 중에 두 번씩 만들지 않는다 */
+	/** 신랑·신부처럼 머리가 큰 꼬마 비율 (머리 폭 23 / 키 54 ≈ 0.43). 비율 검사(headRatioOk)를 통과해야 개발 중에 두 번씩 만들지 않는다 */
 	private static BufferedImage drawPerson(Color body, int step) {
 		BufferedImage img = new BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D g = img.createGraphics();
 		g.setColor(new Color(0x3E2C23));
-		g.fillRect(19, 4, 26, 8); //  머리카락
+		g.fillRect(20, 4, 23, 8); //  머리카락
 		g.setColor(new Color(0xF2D0B5));
-		g.fillRect(22, 12, 20, 14); // 얼굴
+		g.fillRect(22, 12, 19, 14); // 얼굴
 		g.setColor(body);
 		g.fillRect(20, 26, 24, 18); // 몸
 		g.setColor(new Color(0x2B2B2B));

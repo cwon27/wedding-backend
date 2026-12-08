@@ -72,20 +72,55 @@ class GeminiCandidateGeneratorTest {
 				// 몸통 템플릿에 얼굴이 있으면 남자 하객이 신랑 얼굴이 됐다 → 얼굴 없는 템플릿 + 얼굴은 사진에서만
 				.contains("blank gray head", "THE MOST IMPORTANT RULE")
 				// 전신 셀카를 보내면 머리가 작고 몸이 긴 캐릭터가 나왔다 → 비율을 숫자로 못 박는다
-				.contains("CHIBI PROPORTIONS", "between 45% and 50%")
-				// 사용자가 고른 후보처럼 굵은 도트: 매끈한 일러스트처럼 나온 후보가 있었다 → 목표 모습을 구체적으로
-				.contains("THE TARGET LOOK", "one block thick", "2 or 3 flat shades")
+				.contains("CHIBI PROPORTIONS")
+				// 매끈한 일러스트처럼 나온 후보가 있었다 → 목표 모습을 구체적으로 (도트 굵기는 참고 그림을 따른다, v11)
+				.contains("THE TARGET LOOK")
 				.doesNotContain("gentle smile", "groom in a tuxedo"); // 표정은 사진을 따른다 (모두 같은 미소가 되지 않게)
 	}
 
 	@Test
-	void 프롬프트는_도트_느낌을_강하게_요청하고_부드러운_명암을_요청하지_않는다() {
-		// v9: "도트 느낌이 약하다" — 블록을 굵게(키 48 → 40블록), 색 수 제한, 질감·디더링 금지
+	void 프롬프트는_도트를_굵게_요청하지_않는다() {
+		// v11: v9 의 "키 약 40블록, 블록이 하나하나 보이게, 참고보다 가늘게 그리지 말 것" 때문에 블록이 아주 굵게 나왔다.
+		// 신랑·신부는 일부러 도트를 약하게 고쳤으니 하객도 참고 그림(새 신랑·신부)의 잔 도트를 따르게 한다
 		assertThat(GeminiCandidateGenerator.PROMPT)
-				.contains("about 40 blocks tall", "at most about 24 colors", "no dithering")
-				// v8 에는 "평면 2~3단" 과 "여러 톤·부드러운 셀 명암" 이 같이 있어 AI 가 부드러운 쪽으로 그렸다.
-				// 블록 크기도 "48블록" 과 "폭의 1/64" 로 두 번 다르게 적혀 있었다
-				.doesNotContain("soft cel shading", "several tones and highlights", "1/64", "about 48");
+				.contains("same pixel size as IMAGE 2 and IMAGE 3")
+				.doesNotContain("40 blocks", "big square pixel blocks", "never finer", "at least as coarse",
+						"soft cel shading", "1/64", "about 48");
+	}
+
+	@Test
+	void 프롬프트는_도트가_보이는_중간_굵기를_숫자로_요청한다() {
+		// v12: v11 은 "잔 도트, 부드럽게, 투박하지 않게" 만 써서 도트가 아예 안 보이는 매끈한 그림이 나왔다.
+		// v10 은 키 40블록이라 너무 굵었다. 신랑·신부 정도(키 약 64픽셀)로, 도트가 보이게
+		assertThat(GeminiCandidateGenerator.PROMPT)
+				.contains("about 64 pixels tall", "clearly visible square pixels", "no visible pixels")
+				.doesNotContain("clean and soft");
+	}
+
+	@Test
+	void 프롬프트는_머리_크기를_새_신랑_비율에_맞춘다() {
+		// v10: 새 신랑 그림을 재 보니 머리 폭이 키의 42%, 머리 높이(머리끝~턱)가 38%. 예전 지시(폭 45~50%)는 그보다 컸다.
+		// v11: 몸통 템플릿도 새 신랑으로 바꿔 회색 머리가 바로 그 크기다 → "회색 머리보다 작게" 대신 "같은 크기로"
+		assertThat(GeminiCandidateGenerator.PROMPT)
+				.contains("between 40% and 44%", "about 38% of the total height", "the same size as the gray head")
+				.doesNotContain("between 45% and 50%", "too big");
+	}
+
+	@Test
+	void 프롬프트는_외곽선을_검정색으로_그리게_한다() {
+		// v10: 새 신랑·신부는 외곽선이 검정색이다. "dark outline" 이라고만 하면 갈색·남색 외곽선이 나온다
+		assertThat(GeminiCandidateGenerator.PROMPT)
+				.contains("pure black outline", "#000000")
+				.doesNotContain("dark outline");
+	}
+
+	@Test
+	void 프롬프트는_신부_얼굴을_보여_주지_않고_얼굴_생김새는_사진에서만_가져온다() {
+		// v13: 그림체 참고(신부)의 얼굴을 보고 하객들이 모두 신부 얼굴(눈 모양·볼터치·미소)로 나왔다 (2026-12-08, 4명).
+		// 신랑 몸통 템플릿처럼 신부 얼굴도 회색으로 비우고, 얼굴 묘사 문장은 "그리는 방식만 같게, 생김새는 사진" 으로
+		assertThat(GeminiCandidateGenerator.PROMPT)
+				.contains("with a blank gray face", "eyelids", "every guest has a different face")
+				.doesNotContain("drawn like IMAGE 3", "Same face rendering", "how eyes, lashes, blush");
 	}
 
 	@Test

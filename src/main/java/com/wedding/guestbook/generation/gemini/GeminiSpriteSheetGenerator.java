@@ -18,8 +18,10 @@ public class GeminiSpriteSheetGenerator implements SpriteSheetGenerator {
 	 *
 	 * <ul>
 	 * <li>상체 크기: 칸마다 몸통 길이가 달라 걸을 때 상체가 커졌다 작아졌다 했다 → 몸통 높이·어깨 폭·허리선 높이를 같게 하라고 못 박는다.
-	 * <li>도트: 6명을 한 장에 그리면 한 명이 작아서 도트가 잘아졌다 → IMAGE 1 과 같은 큰 도트를 쓰라고 하고, 2K 로 받는다.
+	 * <li>도트: 6명을 한 장에 그리면 한 명이 작아서 도트가 잘아졌다 → IMAGE 1 과 같은 도트 크기를 쓰라고 하고(더 굵게도 잘게도 아니게), 2K 로 받는다.
 	 * <li>방향: 그래도 AI 가 통째로 좌우 반전해 그릴 때가 있어서, 후처리가 칸마다 방향을 재고 맞춘다.
+	 * <li>머리와 몸 방향: 머리는 6칸 모두 같은 쪽인데 몸통(지퍼·소매 줄무늬·어깨)만 칸마다 반대로 돌린 시트가 나왔다 (2026-12-08).
+	 *     칸을 뒤집으면 머리도 같이 뒤집혀서 후처리로는 못 고친다 → "ONE DIRECTION" 규칙으로 머리와 몸을 같은 쪽으로, 한쪽에만 있는 무늬는 같은 자리에.
 	 * </ul>
 	 */
 	static final String PROMPT = """
@@ -42,6 +44,12 @@ public class GeminiSpriteSheetGenerator implements SpriteSheetGenerator {
 			  torso length and width, the same leg length and thickness. Walking poses must not make the
 			  legs shorter or the head bigger. Measured from the top of the hair to the soles, a walking
 			  pose may be at most 2 pixels shorter than cell 1 (only because the knees bend slightly).
+			- ONE DIRECTION: in all six cells the whole character is turned toward the LEFT exactly like
+			  cell 1: the head, the face, the chest, the shoulders, the hips and the feet. In every cell
+			  the head and the body always turn the same way; never draw the chest or shoulders turned to
+			  the other side than the head. Details that are only on one side of the outfit or the hair
+			  (stripes, pockets, zipper, prints, bag strap, ponytail, parting) stay on the same side in all six cells,
+			  exactly where they are in IMAGE 1.
 
 			TASK
 			Draw the character of IMAGE 1 in six poses as ONE image: a 3-column by 2-row grid of six
@@ -62,9 +70,8 @@ public class GeminiSpriteSheetGenerator implements SpriteSheetGenerator {
 			- Feet on one shared baseline, empty space around the character; nothing touches the cell
 			  edges.
 			- Do NOT copy the gray color or the blank head of IMAGE 2.
-			- PIXEL ART: draw with exactly the same big square pixel blocks and the same thick dark
-			  outline as IMAGE 1. Do not use smaller pixels, finer details, thinner lines or smoother
-			  shading than IMAGE 1 in any cell.
+			- PIXEL ART: draw every cell with exactly the same pixel size and the same black outline as IMAGE 1,
+			  neither bigger and blockier nor smaller and smoother, and with the same shading as IMAGE 1.
 
 			OUTPUT
 			- Background: one plain solid magenta color #FF00FF everywhere.

@@ -151,7 +151,7 @@ class WalkSheetTest {
 	void 머리_비율로_길쭉하거나_머리가_너무_큰_후보를_알아본다() throws IOException {
 		BufferedImage chibi = new BufferedImage(CELL, CELL, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D g = chibi.createGraphics();
-		person(g, CELL / 2, CELL, 3, POSE_COLORS[0], true, 16, 4); // 머리 폭 78 / 키 168 = 0.46
+		person(g, CELL / 2, CELL, 3, POSE_COLORS[0], true, 20, 4); // 머리 폭 78 / 키 180 = 0.43
 		g.dispose();
 		BufferedImage tall = new BufferedImage(CELL, CELL, BufferedImage.TYPE_INT_ARGB);
 		g = tall.createGraphics();
@@ -163,13 +163,56 @@ class WalkSheetTest {
 		person(g, CELL / 2, CELL, 3.5, POSE_COLORS[0], true, 6, 2); // 머리 폭 91 / 키 161 = 0.57
 		g.dispose();
 
-		// 사용자가 고른 기준: 마음에 든 후보 0.49, 머리가 작고 몸이 긴 후보 0.43, 머리가 너무 큰 후보 0.54
+		// 기준은 새 신랑 그림(머리 폭 / 키 = 0.42). 예전 기준(0.48)으로 괜찮던 0.48 도 이제는 머리가 크다.
+		// 전신 셀카처럼 길쭉한 0.39 는 여전히 틀린 그림이다
 		assertThat(ImagePostProcessor.headRatioOk(processor.headRatio(png(chibi)))).isTrue();
 		assertThat(ImagePostProcessor.headRatioOk(processor.headRatio(png(tall)))).isFalse();
 		assertThat(ImagePostProcessor.headRatioOk(processor.headRatio(png(bigHead)))).isFalse();
-		assertThat(ImagePostProcessor.headRatioOk(0.43)).isFalse();
-		assertThat(ImagePostProcessor.headRatioOk(0.49)).isTrue();
-		assertThat(ImagePostProcessor.headRatioOk(0.54)).isFalse();
+		assertThat(ImagePostProcessor.headRatioOk(0.39)).isFalse();
+		assertThat(ImagePostProcessor.headRatioOk(0.40)).isTrue();
+		assertThat(ImagePostProcessor.headRatioOk(0.42)).isTrue();
+		assertThat(ImagePostProcessor.headRatioOk(0.46)).isTrue();
+		assertThat(ImagePostProcessor.headRatioOk(0.48)).isFalse();
+		assertThat(ImagePostProcessor.TARGET_HEAD_RATIO).isEqualTo(0.42);
+	}
+
+	/** AI 그림 흉내: 640px 마젠타 바탕에 한 명 (머리 폭 26u / 키 (40 + legLength)u) */
+	private static byte[] aiCharacter(int legLength) throws IOException {
+		BufferedImage img = new BufferedImage(640, 640, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = img.createGraphics();
+		g.setColor(MAGENTA);
+		g.fillRect(0, 0, 640, 640);
+		person(g, 320, 600, 8, POSE_COLORS[0], true, legLength, 4);
+		g.dispose();
+		return png(img);
+	}
+
+	@Test
+	void 후보의_머리_크기를_신랑_비율로_맞춘다() throws IOException {
+		// AI 는 프롬프트로 비율을 줘도 0.40 ~ 0.44 로 제각각 그렸다 (2026-12-08). 범위 안이면 머리만 늘리거나 줄여 0.42 로
+		for (int leg : new int[] { 25, 18 }) { // 26/65 = 0.40, 26/58 = 0.45
+			double ratio = processor.headRatio(processor.candidate(aiCharacter(leg)));
+			assertThat(ratio).as("다리 %d", leg).isCloseTo(ImagePostProcessor.TARGET_HEAD_RATIO, org.assertj.core.data.Offset.offset(0.01));
+		}
+	}
+
+	@Test
+	void 비율이_크게_틀린_후보는_고치지_않고_다시_만들게_둔다() throws IOException {
+		// 0.29 처럼 크게 틀린 그림을 억지로 늘리면 일그러진다 → 그대로 두어 처리기가 한 장 더 만들게
+		double ratio = processor.headRatio(processor.candidate(aiCharacter(50)));
+		assertThat(ImagePostProcessor.headRatioOk(ratio)).isFalse();
+	}
+
+	@Test
+	void 걷기_시트의_모든_칸은_후보와_같은_머리_비율이다() throws IOException {
+		// 걷기 그림은 머리를 맞추기 전의 AI 원본을 보고 그려서 첫 칸(정지)의 머리가 후보와 달랐다 → 모든 칸을 후보의 머리 폭에 맞춘다
+		byte[] candidate = processor.candidate(aiCharacter(25));
+		double expected = processor.headRatio(candidate);
+		BufferedImage sheet = read(processor.spriteSheet(png(poses()), candidate));
+		for (int i = 0; i < 12; i++) {
+			assertThat(processor.headRatio(png(cell(sheet, i)))).as("칸 %d", i)
+					.isCloseTo(expected, org.assertj.core.data.Offset.offset(0.015));
+		}
 	}
 
 	private static BufferedImage cell(BufferedImage sheet, int i) {

@@ -22,10 +22,18 @@ public class GeminiCandidateGenerator implements CandidateGenerator {
 	 * <li>템플릿에 얼굴이 있으면(예전: 좌우 반전한 신랑) 남자 하객이 신랑 얼굴로 나왔다 → 머리를 회색으로 비우고,
 	 *     얼굴은 사진에서만 가져오라는 규칙을 맨 앞에 둔다.
 	 * <li>전신 셀카를 보내면 사진 속 실제 비율(작은 머리, 긴 다리)을 따라갔고, 머리가 너무 크게 나온 적도 있다
-	 *     → "머리 폭 = 키의 45~50%, 머리 높이 = 키의 40%" 를 숫자로 적는다. 그래도 가끔 안 따라서 처리기가 머리 비율을 재고
-	 *     범위(0.44~0.52)를 벗어나면 한 번 다시 만든다 (ImagePostProcessor.headRatioOk).
+	 *     → 머리 크기를 숫자로 적는다. 지금(v10)은 새 신랑 그림을 잰 "머리 폭 = 키의 40~44%, 머리 높이 = 키의 38%" 이고,
+	 *     몸통 템플릿도 새 신랑으로 만들어(v11) 회색 머리가 바로 그 크기다. 그래도 가끔 안 따라서 처리기가 머리 비율을 재고
+	 *     범위(0.40~0.46)를 벗어나면 한 번 다시 만든다 (ImagePostProcessor.headRatioOk).
+	 * <li>외곽선은 신랑·신부처럼 순수 검정(#000000)으로 (v10). "dark outline" 만으로는 갈색·남색 외곽선이 나온다.
+	 * <li>도트 굵기는 참고 그림(새 신랑·신부)을 따른다 (v11). v9 에서 "키 약 40블록, 참고보다 가늘게 그리지 말 것" 을 넣었더니
+	 *     블록이 아주 굵게 나왔는데, 신랑·신부는 일부러 도트를 약하게 고친 그림이라 하객만 투박해 보였다.
+	 * <li>신부 얼굴 비우기 (v13): 그림체 참고(신부)의 얼굴을 보고 하객 4명이 모두 신부 얼굴(눈 모양·볼터치·미소)로 나왔다.
+	 *     신랑 몸통처럼 신부 얼굴도 회색으로 비우고, 얼굴 묘사는 "눈 하이라이트·외곽선 같은 그리는 방식만 같게, 생김새(눈 모양·크기·쌍꺼풀·눈썹·코·입·턱)는 사진" 으로.
+	 * <li>도트 굵기를 숫자로 (v12): v11 은 "잔 도트, 부드럽게" 만 써서 도트가 아예 안 보이는 매끈한 그림이 나왔다.
+	 *     신랑·신부 정도(키 약 64픽셀, v9 의 40블록보다 잘게)로, "도트가 보이게" 와 "매끈하면 틀림" 을 같이 적는다.
 	 * <li>매끈한 일러스트처럼 나온 후보가 있었다 → "THE TARGET LOOK" 에 사용자가 고른 후보의 모습을 구체적으로 적는다:
-	 *     키 약 48 블록, 한 블록 두께 외곽선, 재질마다 2~3 단색, 계단 모양 가장자리, 틀린 예.
+	 *     재질마다 2~3 단색, 틀린 예 (블록 수·외곽선 두께는 v11 에서 빼고 참고 그림을 따르게 했다).
 	 *     (하객이 고를 수 없게 1장만 만들게 바꾼 뒤라 매번 같은 모습이 나와야 한다.) 사진 4장 x 2번 실제 호출로 확인.
 	 * <li>표정은 사진을 따른다 (모두 같은 미소가 되지 않게). 글자·로고는 어디에도 그리지 않는다 (브랜드 글자가 남았었다).
 	 * <li>배경은 마젠타(#FF00FF): 옷이나 머리색에 거의 안 쓰이는 색이라 후처리에서 배경만 지우기 쉽다.
@@ -35,30 +43,29 @@ public class GeminiCandidateGenerator implements CandidateGenerator {
 			You will receive three images.
 			IMAGE 1 is a photo of a real person. It is the ONLY source for who the character is.
 			IMAGE 2 is the BODY TEMPLATE: a body from our game with a blank gray head (no face, no hair).
-			IMAGE 3 is a STYLE REFERENCE: another finished character from our game (a bride).
+			IMAGE 3 is a STYLE REFERENCE: another finished character from our game (a bride) with a blank gray face.
 
 			THE MOST IMPORTANT RULE
 			The face and the hair must come ONLY from the person in IMAGE 1 (the photo).
-			IMAGE 2 has no face on purpose. Never invent a face from IMAGE 2 or IMAGE 3, and never make
+			IMAGE 2 and IMAGE 3 have no face on purpose. Never invent a face from IMAGE 2 or IMAGE 3, and never make
 			the character look like a groom or a bride. If the result looks like a different person than
 			the photo, it is wrong.
 
 			THE TARGET LOOK (check the result against this list before you answer)
-			- A classic 16-bit RPG game sprite that was drawn small and scaled up: the whole character is
-			  built from big square pixel blocks. From the top of the hair to the soles it is about 40 blocks tall
-			  and about 20 blocks wide, so every single block is clearly visible as a square.
-			- Every block is one solid color. Every edge and curve is a clean stair-step of whole blocks.
-			  No smooth curves, no thin lines, no lines thinner than one block, no anti-aliasing, no blur,
-			  no texture, no noise, no dithering, no gradients inside a block.
-			- A small limited palette like an old game console: the whole character uses at most about 24 colors.
-			- A continuous dark outline exactly one block thick around the whole character, the same as
-			  in IMAGE 2 and IMAGE 3.
-			- Flat colors: each material (skin, hair, each piece of clothing) uses only 2 or 3 flat shades
-			  with hard stair-step edges between them. No gradients, no airbrush, no soft painted shading.
-			- Eyes, eyebrows, mouth and blush are drawn with only a few blocks each, like IMAGE 3.
+			- A pixel-art game sprite with clearly visible square pixels, the same pixel size as IMAGE 2 and IMAGE 3:
+			  from the top of the hair to the soles the character is about 64 pixels tall. Medium pixels: not
+			  chunky like an old 8-bit sprite, and not smooth like an illustration.
+			- Every edge and curve is a small stair-step of pixels, so the pixels can be seen on the face,
+			  hair and clothes. No anti-aliased smooth curves, no blur, no texture, no noise, no dithering.
+			- A continuous pure black outline (#000000) around the whole character, as thin as in IMAGE 2 and IMAGE 3.
+			  Also outline the face, hair, arms, hands and each piece of clothing in the same pure black.
+			  Never use a brown, gray, navy or colored outline, and never a lighter or broken outline.
+			- Simple shading: each material (skin, hair, each piece of clothing) uses 2 or 3 shades like
+			  IMAGE 2 and IMAGE 3. No airbrush, no painted gradients.
+			- Eyes, eyebrows, nose and mouth are drawn with pixels, small and clean, in the shapes of the photo.
 			- It is WRONG if the result looks like a smooth anime illustration, a vector drawing or a 3D
-			  render, if the details are finer than the references, if the head is small on a long body,
-			  or if the head is oversized.
+			  render with no visible pixels, if the pixels are bigger and blockier than the references,
+			  if the head is small on a long body, or if the head is oversized.
 
 			TASK
 			Create ONE chibi pixel-art game character of the person in IMAGE 1.
@@ -68,16 +75,16 @@ public class GeminiCandidateGenerator implements CandidateGenerator {
 			CHIBI PROPORTIONS (always, whatever the photo looks like)
 			- Use the body proportions of IMAGE 2, never the real proportions of the photo. Even if the
 			  person in the photo is tall and slim with long legs, the character is a short chibi.
-			- The head is big but not oversized: the head with hair is between 45% and 50% of the total
+			- The head is big but not oversized: the head with hair is between 40% and 44% of the total
 			  character height wide (never less, never more), and from the top of the hair to the chin it
-			  is about 40% of the total height. The total height is only about 2 and a half heads.
+			  is about 38% of the total height. The total height is about 2.6 heads.
 			- Short torso and short legs exactly like IMAGE 2. Never draw a small head on a long body,
 			  and never draw a giant head on a tiny body.
-			- The head of IMAGE 2 shows exactly the right head size. Keep the new head (hair included)
-			  the same size as that gray head: hair volume must not make it much bigger.
+			- The gray head of IMAGE 2 shows exactly the right head size. Keep the new head (hair included)
+			  the same size as the gray head: hair volume must not make it bigger.
 
 			KEEP FROM IMAGE 2 EXACTLY (body, pose, direction, size)
-			- The same body: the same head size, head-to-body ratio, shoulder width, torso length,
+			- The same body: the same head size, shoulder width, torso length,
 			  arm length and thickness, leg length and thickness, and the same overall silhouette size.
 			- The same pose and the same direction: standing, body turned slightly toward the LEFT side
 			  of the image exactly like IMAGE 2, arms hanging down at the sides with hands visible,
@@ -89,21 +96,22 @@ public class GeminiCandidateGenerator implements CandidateGenerator {
 			  no flower on the chest.
 
 			MATCH THE ART STYLE OF IMAGE 2 AND IMAGE 3
-			- Same pixel size: the whole character is drawn with big square pixel blocks of the size given in
-			  THE TARGET LOOK. The pixel blocks and the dark outline must be at least as coarse, thick and
-			  clearly visible as in the references, never finer. Do not draw finer details, thinner lines or
-			  smoother shading than the references. It must clearly read as pixel art, not as a smooth illustration.
-			- Same face rendering, built from blocks: large eyes with a one-block highlight and dark upper
-			  lashes, defined eyebrows, a small nose, light blush on the cheeks and a clearly drawn mouth.
-			- Hair: 2 or 3 flat tones plus a highlight made of whole blocks. Clothes: 2 or 3 flat shades with
-			  stair-step folds. Natural colors like the references, but always flat blocks, never smooth shading.
-			- From IMAGE 3 take ONLY the drawing technique (how eyes, lashes, blush and shading are
-			  drawn). Never copy its face shape, eyes, hairstyle, wedding dress, veil, tiara or bouquet.
+			- Same pixel size and the same black outline as the references, neither bigger nor finer.
+			  It must read as pixel art, not as a smooth illustration.
+			- Face drawing technique: pixel-art eyes with a small white highlight and a black outline.
+			  Only this technique is shared. The look of the face always comes from IMAGE 1, so every guest has a different face.
+			- Hair: 2 or 3 tones plus a highlight. Clothes: 2 or 3 shades with simple folds.
+			  Natural colors like the references.
+			- From IMAGE 3 take ONLY the drawing technique (pixel size, outline, how hair and clothes are
+			  shaded). Never copy its hairstyle, wedding dress, veil, tiara or bouquet.
 
 			TAKE FROM IMAGE 1 (make it clearly recognizable as this person)
 			- Facial expression exactly as in the photo (smiling, laughing, neutral, mouth open...).
-			- Face shape, eye shape and size, eyebrows, nose, glasses, facial hair, lip color - drawn so
-			  that someone who knows this person would recognize them.
+			- The face of this person, drawn so that someone who knows them would recognize them:
+			  face width and jaw line, eye shape, eye size and the distance between the eyes, single or
+			  double eyelids, eyebrow shape and thickness, nose, mouth shape and lip color, glasses,
+			  facial hair, freckles or moles. Blush only if the photo shows rosy cheeks. Do not make the
+			  eyes bigger or rounder than in the photo, and never give everyone the same cute face.
 			- Skin tone: fair, bright and clear like the skin in IMAGE 2 and IMAGE 3. Ignore shadows,
 			  sunlight and colored light in the photo. Never make the skin darker than in the photo.
 			- Hairstyle, hair length, bangs, hair color and how the hair falls.

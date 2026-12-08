@@ -94,6 +94,23 @@ class GeminiSpriteSheetGeneratorTest {
 	}
 
 	@Test
+	void 프롬프트는_모든_칸에서_머리와_몸을_같은_방향으로_돌리게_한다() {
+		// 실제 걷기 시트(2026-12-08): 머리는 6칸 모두 같은 쪽인데 몸통(지퍼·소매 줄무늬·어깨)만 칸마다 반대로 돌아갔다.
+		// 칸을 통째로 뒤집으면 머리도 같이 뒤집혀서 후처리로는 못 고친다 → AI 가 처음부터 한 방향으로 그리게
+		assertThat(GeminiSpriteSheetGenerator.PROMPT)
+				.contains("ONE DIRECTION", "the head and the body always turn the same way",
+						"stay on the same side in all six cells");
+	}
+
+	@Test
+	void 프롬프트는_도트_굵기를_캐릭터_그대로_따르고_굵게_요청하지_않는다() {
+		// 하객 후보를 잔 도트로 바꿨다(후보 프롬프트 v11). "큰 블록, 굵은 외곽선" 이라고 쓰면 걷기만 투박해질 수 있다
+		assertThat(GeminiSpriteSheetGenerator.PROMPT)
+				.contains("the same pixel size and the same black outline as IMAGE 1")
+				.doesNotContain("big square pixel blocks", "thick dark");
+	}
+
+	@Test
 	void 포즈_템플릿이_없으면_시작하지_않는다() {
 		assertThatThrownBy(() -> new GeminiSpriteSheetGenerator(new GeminiClient(RestClient.create(), PROPS), new byte[0]))
 				.isInstanceOf(IllegalStateException.class);

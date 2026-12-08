@@ -54,7 +54,8 @@ public class ImagePostProcessor {
 	public byte[] candidate(byte[] image) {
 		BufferedImage src = toArgb(read(image));
 		removeBackground(src);
-		BufferedImage fitted = fitBottomCenter(cropToContent(src), CHARACTER_SIZE);
+		// 머리 크기를 신랑 비율로 맞춘다 (크게 틀렸으면 그대로 두어 처리기가 한 장 더 만든다). 192px 로 줄이기 전, 큰 그림에서 해야 덜 흐리다
+		BufferedImage fitted = fitBottomCenter(HeadNormalizer.normalize(cropToContent(src)), CHARACTER_SIZE);
 		brightenSkin(fitted);
 		return png(fitted);
 	}
@@ -102,12 +103,13 @@ public class ImagePostProcessor {
 
 	/**
 	 * 후보의 머리 폭 / 키 범위. 벗어나면 비율이 틀린 그림으로 보고 처리기가 한 번 다시 만든다.
-	 * 사용자가 실제 후보를 보고 정한 기준: 마음에 든 후보 0.49, "얼굴이 작고 몸통이 김" 0.43 (전신 셀카는 0.39),
-	 * "얼굴이 너무 큼" 0.54. 그래서 0.44 ~ 0.52, 둘 다 틀리면 목표(0.48)에 가까운 쪽.
+	 * 기준은 새 신랑 그림(0.42): 하객 머리를 신랑·신부 비율에 맞추기로 했다 (2026-12-08, 프롬프트 v10).
+	 * 예전 기준은 옛 신랑·신부에 맞춘 0.44 ~ 0.52 (목표 0.48)였다. 전신 셀카처럼 길쭉한 그림(0.39)은 여전히 틀린 것으로 본다.
+	 * 둘 다 틀리면 목표에 가까운 쪽.
 	 */
-	public static final double MIN_HEAD_RATIO = 0.44;
-	public static final double MAX_HEAD_RATIO = 0.52;
-	public static final double TARGET_HEAD_RATIO = 0.48;
+	public static final double MIN_HEAD_RATIO = 0.40;
+	public static final double MAX_HEAD_RATIO = 0.46;
+	public static final double TARGET_HEAD_RATIO = 0.42;
 
 	public static boolean headRatioOk(double ratio) {
 		return ratio >= MIN_HEAD_RATIO && ratio <= MAX_HEAD_RATIO;
