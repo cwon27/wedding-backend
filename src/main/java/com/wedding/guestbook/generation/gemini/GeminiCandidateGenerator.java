@@ -30,6 +30,11 @@ public class GeminiCandidateGenerator implements CandidateGenerator {
 	 *     블록이 아주 굵게 나왔는데, 신랑·신부는 일부러 도트를 약하게 고친 그림이라 하객만 투박해 보였다.
 	 * <li>신부 얼굴 비우기 (v13): 그림체 참고(신부)의 얼굴을 보고 하객 4명이 모두 신부 얼굴(눈 모양·볼터치·미소)로 나왔다.
 	 *     신랑 몸통처럼 신부 얼굴도 회색으로 비우고, 얼굴 묘사는 "눈 하이라이트·외곽선 같은 그리는 방식만 같게, 생김새(눈 모양·크기·쌍꺼풀·눈썹·코·입·턱)는 사진" 으로.
+	 * <li>예쁘게 + 닮게 (v14): v13 은 닮게 하려고 "눈을 사진보다 크게 그리지 말 것, 같은 귀여운 얼굴 금지, 볼터치는 사진에 있을 때만" 을
+	 *     넣었더니 작은 도트 얼굴에서 눈이 작고 퀭한 못생긴 얼굴이 됐다. 얼굴 규칙을 둘로 나눈다: 예쁘게 그리는 법(큰 눈·속눈썹·볼터치·작은 코)은
+	 *     모두 같게, 누구인지는 머리모양·눈썹·눈꼬리·쌍꺼풀·얼굴형·안경·점으로.
+	 * <li>눈 크기와 피부색도 사람마다 (v15): 눈을 모두 크게만 그리면 다 같은 왕눈이가 되므로, 얼굴 높이의 15~22% 안에서 사진 속 눈 크기를 따른다.
+	 *     피부는 모두 사진보다 한 단계 밝게 하되, 하얀 사람과 그을린 사람의 차이는 남긴다.
 	 * <li>도트 굵기를 숫자로 (v12): v11 은 "잔 도트, 부드럽게" 만 써서 도트가 아예 안 보이는 매끈한 그림이 나왔다.
 	 *     신랑·신부 정도(키 약 64픽셀, v9 의 40블록보다 잘게)로, "도트가 보이게" 와 "매끈하면 틀림" 을 같이 적는다.
 	 * <li>매끈한 일러스트처럼 나온 후보가 있었다 → "THE TARGET LOOK" 에 사용자가 고른 후보의 모습을 구체적으로 적는다:
@@ -62,10 +67,11 @@ public class GeminiCandidateGenerator implements CandidateGenerator {
 			  Never use a brown, gray, navy or colored outline, and never a lighter or broken outline.
 			- Simple shading: each material (skin, hair, each piece of clothing) uses 2 or 3 shades like
 			  IMAGE 2 and IMAGE 3. No airbrush, no painted gradients.
-			- Eyes, eyebrows, nose and mouth are drawn with pixels, small and clean, in the shapes of the photo.
+			- A lovely, ATTRACTIVE face (see THE FACE below).
 			- It is WRONG if the result looks like a smooth anime illustration, a vector drawing or a 3D
 			  render with no visible pixels, if the pixels are bigger and blockier than the references,
-			  if the head is small on a long body, or if the head is oversized.
+			  if the head is small on a long body, if the head is oversized, or if the face looks plain,
+			  tired, stern, old or realistic with tiny eyes.
 
 			TASK
 			Create ONE chibi pixel-art game character of the person in IMAGE 1.
@@ -98,22 +104,35 @@ public class GeminiCandidateGenerator implements CandidateGenerator {
 			MATCH THE ART STYLE OF IMAGE 2 AND IMAGE 3
 			- Same pixel size and the same black outline as the references, neither bigger nor finer.
 			  It must read as pixel art, not as a smooth illustration.
-			- Face drawing technique: pixel-art eyes with a small white highlight and a black outline.
-			  Only this technique is shared. The look of the face always comes from IMAGE 1, so every guest has a different face.
 			- Hair: 2 or 3 tones plus a highlight. Clothes: 2 or 3 shades with simple folds.
 			  Natural colors like the references.
 			- From IMAGE 3 take ONLY the drawing technique (pixel size, outline, how hair and clothes are
 			  shaded). Never copy its hairstyle, wedding dress, veil, tiara or bouquet.
 
+			THE FACE (two parts, both are required)
+			1) ATTRACTIVE - every character of our game is drawn this way, men and women:
+			- The best-looking version of this person: pretty or handsome, fresh, young and friendly, like a
+			  beloved game character. These are wedding guests who will be happy to see themselves.
+			- Clear, lively eyes with a dark iris, a small white highlight and a clean dark upper lash line.
+			  The height of each eye is between 15% and 22% of the face height (hair not counted): never tiny dots,
+			  and never huge round anime eyes.
+			- A tiny simple nose (1 or 2 pixels), a small neat mouth, soft rounded cheeks with soft pink blush,
+			  a small smooth chin. No wrinkles, no eye bags, no shadows under the eyes, no lines around the mouth.
+			2) LIKENESS - show who this person is with these features of IMAGE 1, gently emphasized:
+			- hairstyle, bangs, parting and hair color (the most important), eyebrow shape and thickness,
+			  eyes turned up or down at the corners, long or round eyes, single or double eyelids, face shape
+			  (round, oval, long, square), lip color, glasses, facial hair, dimples, clearly visible moles.
+			- eye size follows the photo inside the range of part 1: smaller eyes in the photo are drawn near 15%,
+			  average eyes near 18%, really big eyes near 22%. If the eyes are squeezed by a smile, judge their normal size.
+			- Skin tone: keep how fair or tanned this person is compared with other people, but draw everyone
+			  one step brighter than in the photo: clear, luminous and healthy, never gray, dull, yellowish or dark.
+			  Ignore shadows, sunlight and colored light in the photo.
+			- Two different people must never get the same face.
+			
 			TAKE FROM IMAGE 1 (make it clearly recognizable as this person)
-			- Facial expression exactly as in the photo (smiling, laughing, neutral, mouth open...).
-			- The face of this person, drawn so that someone who knows them would recognize them:
-			  face width and jaw line, eye shape, eye size and the distance between the eyes, single or
-			  double eyelids, eyebrow shape and thickness, nose, mouth shape and lip color, glasses,
-			  facial hair, freckles or moles. Blush only if the photo shows rosy cheeks. Do not make the
-			  eyes bigger or rounder than in the photo, and never give everyone the same cute face.
-			- Skin tone: fair, bright and clear like the skin in IMAGE 2 and IMAGE 3. Ignore shadows,
-			  sunlight and colored light in the photo. Never make the skin darker than in the photo.
+			- Facial expression: the same kind as in the photo (smiling, laughing, neutral...), in its most charming form.
+			  A neutral face becomes a calm, gentle look with a hint of a smile, never cold or sad. For a smile with teeth
+			  draw one clean white shape, never separate teeth.
 			- Hairstyle, hair length, bangs, hair color and how the hair falls.
 			- The exact outfit: type, cut, sleeves, neckline, colors and patterns of every visible
 			  piece of clothing, plus accessories (earrings, necklace, rings, hat, bag), fitted onto

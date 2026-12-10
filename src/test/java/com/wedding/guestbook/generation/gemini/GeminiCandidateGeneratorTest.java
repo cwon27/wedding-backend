@@ -119,8 +119,26 @@ class GeminiCandidateGeneratorTest {
 		// v13: 그림체 참고(신부)의 얼굴을 보고 하객들이 모두 신부 얼굴(눈 모양·볼터치·미소)로 나왔다 (2026-12-08, 4명).
 		// 신랑 몸통 템플릿처럼 신부 얼굴도 회색으로 비우고, 얼굴 묘사 문장은 "그리는 방식만 같게, 생김새는 사진" 으로
 		assertThat(GeminiCandidateGenerator.PROMPT)
-				.contains("with a blank gray face", "eyelids", "every guest has a different face")
+				.contains("with a blank gray face", "eyelids", "LIKENESS")
 				.doesNotContain("drawn like IMAGE 3", "Same face rendering", "how eyes, lashes, blush");
+	}
+
+	@Test
+	void 프롬프트는_얼굴을_예쁘게_그리는_공통_규칙과_닮는_요소를_나눠_적는다() {
+		// v14: v13 은 닮게 하려고 "눈을 사진보다 크게 그리지 말 것, 귀여운 얼굴로 그리지 말 것" 을 넣었더니 작고 퀭한 눈의 못생긴 얼굴이 나왔다.
+		// 꼬마 캐릭터의 예쁜 그리기(큰 눈, 속눈썹, 볼터치, 작은 코)는 모두 같게, 누구인지는 머리·눈썹·눈꼬리·얼굴형·안경·점으로
+		assertThat(GeminiCandidateGenerator.PROMPT)
+				.contains("ATTRACTIVE", "soft pink blush", "best-looking version", "LIKENESS")
+				.doesNotContain("eyes bigger or rounder than in the photo", "same cute face", "Blush only if");
+	}
+
+	@Test
+	void 프롬프트는_눈_크기를_사진에_맞춰_달라지게_하고_피부는_밝되_사람마다_다르게_한다() {
+		// v15: 눈을 모두 크게만 그리라고 하면 다 같은 왕눈이가 된다 → 범위 안에서 사진 속 눈 크기를 따른다.
+		// 피부는 전체를 밝게 하되, 하얀 사람과 그을린 사람의 차이는 남긴다 (누구인지 보여 주는 특징)
+		assertThat(GeminiCandidateGenerator.PROMPT)
+				.contains("between 15% and 22% of the face height", "smaller eyes in the photo", "Skin tone", "one step brighter")
+				.doesNotContain("about a quarter", "Keep the eyes big", "big attractive eyes");
 	}
 
 	@Test
