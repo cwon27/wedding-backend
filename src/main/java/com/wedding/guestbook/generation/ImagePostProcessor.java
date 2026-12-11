@@ -130,6 +130,16 @@ public class ImagePostProcessor {
 		return png(sheet);
 	}
 
+	/** 얼굴이 오른쪽을 보는가. 후보는 왼쪽을 봐야 한다 (몸통·포즈 템플릿이 왼쪽). 정면이거나 얼굴을 못 찾으면 false */
+	public boolean facesRight(byte[] png) {
+		return FaceDirection.of(toArgb(read(png))) == FaceDirection.Side.RIGHT;
+	}
+
+	/** 좌우로 뒤집은 PNG */
+	public byte[] mirrored(byte[] image) {
+		return png(WalkSheetAssembler.mirror(toArgb(read(image))));
+	}
+
 	/** 머리(키의 위 30%) 폭 / 키. 후보 비율 검사용 */
 	public double headRatio(byte[] png) {
 		BufferedImage body = cropToContent(toArgb(read(png)));

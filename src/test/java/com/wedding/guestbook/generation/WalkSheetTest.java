@@ -215,6 +215,22 @@ class WalkSheetTest {
 		}
 	}
 
+	@Test
+	void 얼굴이_어느_쪽을_보는지_알아본다() throws IOException {
+		assertThat(processor.facesRight(candidate())).isFalse();
+		assertThat(processor.facesRight(processor.mirrored(candidate()))).isTrue();
+	}
+
+	@Test
+	void 후보가_반대쪽을_보고_있어도_걷기_시트는_모두_오른쪽을_본다() throws IOException {
+		// 예전에는 "후보는 왼쪽을 본다" 고 믿고 후보와 비교만 해서, 후보가 오른쪽을 보면 시트 전체가 거꾸로 뒤집혔다 (뒷걸음질)
+		BufferedImage sheet = read(processor.spriteSheet(png(poses()), processor.mirrored(candidate())));
+
+		for (int i = 0; i < 12; i++) {
+			assertThat(processor.facesRight(png(cell(sheet, i)))).as("칸 %d", i).isTrue();
+		}
+	}
+
 	private static BufferedImage cell(BufferedImage sheet, int i) {
 		return sheet.getSubimage((i % 4) * CELL, (i / 4) * CELL, CELL, CELL);
 	}

@@ -58,8 +58,13 @@ final class WalkSheetAssembler {
 		double[] facingLeft = signature(body);
 		double[] facingRight = signature(mirror(body));
 		for (int i = 0; i < frames.size(); i++) {
+			// 얼굴 방향을 직접 잰다. 예전에는 "후보는 왼쪽을 본다" 고 믿고 후보와 비교만 해서, 후보가 오른쪽을 보면 시트 전체가 거꾸로 뒤집혔다.
+			// 얼굴을 못 찾거나 정면이면 예전처럼 후보와 비교한다
+			FaceDirection.Side side = FaceDirection.of(frames.get(i));
 			double[] s = signature(frames.get(i));
-			if (distance(s, facingLeft) < distance(s, facingRight)) {
+			boolean left = side == FaceDirection.Side.UNKNOWN ? distance(s, facingLeft) < distance(s, facingRight)
+					: side == FaceDirection.Side.LEFT;
+			if (left) {
 				frames.set(i, mirror(frames.get(i)));
 			}
 		}

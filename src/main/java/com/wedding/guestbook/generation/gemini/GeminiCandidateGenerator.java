@@ -95,6 +95,8 @@ public class GeminiCandidateGenerator implements CandidateGenerator {
 			- The same pose and the same direction: standing, body turned slightly toward the LEFT side
 			  of the image exactly like IMAGE 2, arms hanging down at the sides with hands visible,
 			  legs and feet in the same positions. Do not mirror it, do not turn it to the front.
+			- Turn the face, chest, legs and shoes all to the LEFT, even if the person in the photo faces the other way:
+			  the nose and the shoes point to the same side. Never draw the face turned right above feet that point left.
 			- The same position and size on the canvas.
 			- The gray head of IMAGE 2 only shows the head size and position. Draw the real head, face
 			  and hair of the person in IMAGE 1 there.

@@ -226,6 +226,37 @@ class CharacterGenerationProcessorTest {
 		assertThat(slots()).containsExactly(0);
 	}
 
+	@Test
+	void 얼굴이_반대쪽을_보는_캐릭터는_사진을_좌우로_뒤집어_한_번_다시_만든다() throws IOException {
+		// 실제 운영 (2026-12-10): 사진 속 사람이 오른쪽을 보고 있어 얼굴·몸은 오른쪽, 발만 템플릿대로 왼쪽인 캐릭터가 나왔다.
+		// 사진을 뒤집어 보내면 사람도 왼쪽을 보게 되어 템플릿과 맞는다
+		storage.files.put(PHOTO_KEY, ScriptedGenerator.halfRedPhoto());
+		generator.oddTimes.put(0, 1);
+		generator.odd = () -> ScriptedGenerator.facingPerson(false);
+
+		processor.generateCandidates(character.getId());
+
+		assertThat(generator.photos).hasSize(2);
+		assertThat(redOnLeft(generator.photos.get(0))).isTrue();
+		assertThat(redOnLeft(generator.photos.get(1))).isFalse(); // 뒤집힌 사진
+		assertThat(new ImagePostProcessor().facesRight(saved())).isFalse();
+	}
+
+	@Test
+	void 다시_만들어도_반대쪽을_보면_그림을_통째로_뒤집어_쓰고_더_만들지_않는다() throws IOException {
+		generator.oddTimes.put(0, 99);
+		generator.odd = () -> ScriptedGenerator.facingPerson(false);
+
+		processor.generateCandidates(character.getId());
+
+		assertThat(generator.calls.get(0)).isEqualTo(2); // 비용 상한: 최대 2장
+		assertThat(new ImagePostProcessor().facesRight(saved())).isFalse();
+	}
+
+	private static boolean redOnLeft(byte[] image) throws IOException {
+		return (ImageIO.read(new ByteArrayInputStream(image)).getRGB(2, 5) & 0xFFFFFF) == 0xFF0000;
+	}
+
 	private byte[] saved() {
 		return storage.files.get(savedCandidates.getFirst().getImageKey());
 	}
@@ -344,11 +375,13 @@ class CharacterGenerationProcessorTest {
 		final Map<Integer, Integer> oddTimes = new ConcurrentHashMap<>();
 		volatile java.util.function.Supplier<byte[]> odd = ScriptedGenerator::tallPerson;
 		final Map<Integer, Integer> calls = new ConcurrentHashMap<>();
+		final List<byte[]> photos = Collections.synchronizedList(new ArrayList<>());
 		private final FakeImageGenerator fake = new FakeImageGenerator();
 
 		@Override
 		public byte[] generateCandidate(byte[] photo, String photoMimeType, int slot) {
 			calledSlots.add(slot);
+			photos.add(photo);
 			int call = calls.merge(slot, 1, Integer::sum);
 			RuntimeException error = failWith.get(slot);
 			if (error != null) {
@@ -368,6 +401,39 @@ class CharacterGenerationProcessorTest {
 		/** 머리 폭 40 / 키 60 = 0.67 */
 		static byte[] bigHeadPerson() {
 			return person(12, 40, 30, 30);
+		}
+
+		/** 머리 폭 26 / 키 60 = 0.43 (비율은 맞음), 얼굴이 머리의 왼쪽 또는 오른쪽으로 치우침 */
+		static byte[] facingPerson(boolean left) {
+			BufferedImage img = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+			Graphics2D g = img.createGraphics();
+			g.setColor(Color.DARK_GRAY);
+			g.fillRect(19, 2, 26, 24);
+			g.fillRect(24, 26, 16, 36);
+			g.setColor(new Color(0xF2C8A8));
+			g.fillRect(left ? 20 : 30, 10, 14, 13);
+			g.dispose();
+			return png(img);
+		}
+
+		/** 왼쪽 절반만 빨간 사진 (뒤집혔는지 알아보려고) */
+		static byte[] halfRedPhoto() {
+			BufferedImage img = new BufferedImage(20, 10, BufferedImage.TYPE_INT_RGB);
+			Graphics2D g = img.createGraphics();
+			g.setColor(Color.RED);
+			g.fillRect(0, 0, 10, 10);
+			g.dispose();
+			return png(img);
+		}
+
+		private static byte[] png(BufferedImage img) {
+			try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+				ImageIO.write(img, "png", out);
+				return out.toByteArray();
+			}
+			catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
 		}
 
 		private static byte[] person(int headX, int headWidth, int headHeight, int bodyHeight) {

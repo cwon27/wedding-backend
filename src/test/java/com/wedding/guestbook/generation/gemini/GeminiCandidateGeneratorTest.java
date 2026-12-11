@@ -142,6 +142,12 @@ class GeminiCandidateGeneratorTest {
 	}
 
 	@Test
+	void 프롬프트는_사진이_반대쪽을_봐도_얼굴과_발을_모두_왼쪽으로_그리게_한다() {
+		assertThat(GeminiCandidateGenerator.PROMPT)
+				.contains("even if the person in the photo faces the other way", "the nose and the shoes point to the same side");
+	}
+
+	@Test
 	void 참고_그림이_없으면_시작하지_않는다() {
 		assertThatThrownBy(() -> new GeminiCandidateGenerator(RestClient.create(), PROPS, new byte[0], STYLE))
 				.isInstanceOf(IllegalStateException.class);

@@ -163,33 +163,60 @@ public class CharacterGenerationProcessor {
 	}
 
 	/**
-	 * 후보 1장: AI → 후처리 → 머리 비율 검사 → 저장.
-	 * 머리가 작고 몸이 길거나(전신 셀카에서 사진 비율을 따라감) 머리가 너무 큰 후보는 한 번만 다시 만든다.
-	 * 다시 만들어도 틀리면 목표 비율에 가까운 쪽을 쓴다 — 칸마다 최대 2장이라 비용 상한이 정해져 있고,
+	 * 후보 1장: AI → 후처리 → 머리 비율·얼굴 방향 검사 → 저장.
+	 * 머리가 작고 몸이 길거나(전신 셀카에서 사진 비율을 따라감) 머리가 너무 큰 후보, 오른쪽을 보는 후보는 한 번만 다시 만든다.
+	 * 다시 만들어도 틀리면 나은 쪽을 쓴다 — 칸마다 최대 2장이라 비용 상한이 정해져 있고,
 	 * 다시 만들다 실패하면 처음 것을 버리지 않는다. 하객이 고를 수 없으니(1장) 이 검사가 품질의 마지막 문이다.
+	 *
+	 * <p>방향: 몸통 템플릿은 왼쪽을 보는데 사진 속 사람이 오른쪽을 보면 얼굴·몸은 사진대로 오른쪽, 발만 템플릿대로 왼쪽으로
+	 * 그린 일이 있다 (2026-12-10 운영). 그래서 다시 만들 때는 사진을 좌우로 뒤집어 보낸다 — 사람도 왼쪽을 보게 되어 템플릿과 맞는다.
 	 */
 	private void createCandidate(UUID characterId, int slot, byte[] photo, String mimeType) {
 		byte[] source = candidateGenerator.generateCandidate(photo, mimeType, slot);
 		byte[] image = postProcessor.candidate(source);
 		double ratio = postProcessor.headRatio(image);
-		if (!ImagePostProcessor.headRatioOk(ratio)) {
+		boolean facesRight = postProcessor.facesRight(image);
+		if (facesRight || !ImagePostProcessor.headRatioOk(ratio)) {
 			try {
-				byte[] retrySource = candidateGenerator.generateCandidate(photo, mimeType, slot);
+				byte[] retrySource = facesRight ? generateFromMirroredPhoto(photo, mimeType, slot)
+						: candidateGenerator.generateCandidate(photo, mimeType, slot);
 				byte[] retryImage = postProcessor.candidate(retrySource);
-				if (offTarget(postProcessor.headRatio(retryImage)) < offTarget(ratio)) {
+				boolean retryFacesRight = postProcessor.facesRight(retryImage);
+				// 방향이 맞는 쪽이 먼저, 방향이 같으면 머리 비율이 목표에 가까운 쪽
+				boolean retryIsBetter = retryFacesRight == facesRight
+						? offTarget(postProcessor.headRatio(retryImage)) < offTarget(ratio)
+						: !retryFacesRight;
+				if (retryIsBetter) {
 					source = retrySource;
 					image = retryImage;
+					facesRight = retryFacesRight;
 				}
 			}
 			catch (RuntimeException e) {
 				// 다시 만들기가 실패해도 처음 것은 이미 돈을 들였으니 그대로 쓴다
 			}
 		}
+		if (facesRight) {
+			// 두 번 다 오른쪽이면 통째로 뒤집는다. 걷기 시트는 얼굴과 몸이 왼쪽을 본다고 보고 만든다
+			source = postProcessor.mirrored(source);
+			image = postProcessor.mirrored(image);
+		}
 		String key = "characters/%s/candidates/%d-%d-%s.webp".formatted(characterId, ROUND, slot, uniqueSuffix());
 		storage.put(key, WebpEncoder.lossless(image), WebpEncoder.MIME_TYPE);
 		// 걷기 시트를 만들 때 쓸 AI 원본 (1024px). 개인 사진이 아니라 AI 가 그린 캐릭터라 원본 사진처럼 지울 필요는 없다
 		storage.put(sourceKey(key), source, "application/octet-stream");
 		tx.executeWithoutResult(status -> candidates.save(new CharacterCandidate(characterId, ROUND, slot, key)));
+	}
+
+	private byte[] generateFromMirroredPhoto(byte[] photo, String mimeType, int slot) {
+		byte[] mirrored;
+		try {
+			mirrored = postProcessor.mirrored(photo);
+		}
+		catch (RuntimeException e) {
+			return candidateGenerator.generateCandidate(photo, mimeType, slot); // 못 읽는 사진이면 그대로 한 번 더
+		}
+		return candidateGenerator.generateCandidate(mirrored, "image/png", slot);
 	}
 
 	private static double offTarget(double ratio) {
