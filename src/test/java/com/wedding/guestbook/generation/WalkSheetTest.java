@@ -231,6 +231,113 @@ class WalkSheetTest {
 		}
 	}
 
+	/** 화질 얼룩이 낀 보라 앞치마: 점마다 조금씩 달라 "지울 보라" 기준선을 넘나든다 (실제 하객 옷 색 117,47,100) */
+	private static void purpleApron(BufferedImage img, int x, int y, int w, int h) {
+		java.util.Random random = new java.util.Random(7);
+		for (int j = y; j < y + h; j++) {
+			for (int i = x; i < x + w; i++) {
+				int n = random.nextInt(25) - 8;
+				img.setRGB(i, j, new Color(117 + n / 2, 42 - n / 4, 104 + n / 2).getRGB());
+			}
+		}
+	}
+
+	@Test
+	void 보라색_옷은_마젠타_찌꺼기로_보고_지우지_않는다() throws IOException {
+		// 실제 운영 (2026-12-11): 보라 앞치마가 걷는 칸에서만 구멍이 숭숭 뚫렸다
+		BufferedImage still = read(candidate());
+		BufferedImage candidate = new BufferedImage(CELL, CELL, BufferedImage.TYPE_INT_ARGB);
+		candidate.createGraphics().drawImage(still, 0, 0, null);
+		purpleApron(candidate, CELL / 2 - 24, CELL - 168 + 70, 48, 44);
+		BufferedImage poses = poses();
+		double[] units = { 4, 4, 5, 4, 3.5, 4.5 };
+		int[] legs = { 16, 16, 16, 22, 16, 16 };
+		for (int i = 0; i < 6; i++) {
+			int top = (i / 3) * 320 + 300 - (int) Math.round((40 + legs[i]) * units[i]);
+			purpleApron(poses, (i % 3) * 320 + 160 - (int) (8 * units[i]), top + (int) (23.5 * units[i]), (int) (16 * units[i]), (int) (15 * units[i]));
+		}
+
+		byte[] sheet = processor.spriteSheet(png(poses), png(candidate));
+
+		for (int i = 0; i < 12; i++) {
+			BufferedImage cell = cell(read(sheet), i);
+			for (int y = CELL - 168 + 78; y < CELL - 168 + 106; y++) {
+				for (int x = CELL / 2 - 16; x < CELL / 2 + 16; x++) {
+					assertThat(cell.getRGB(x, y) >>> 24).as("칸 %d (%d,%d)", i, x, y).isEqualTo(255);
+				}
+			}
+		}
+	}
+
+	@Test
+	void 옆으로_퍼진_머리카락이_있어도_모든_칸의_머리_크기가_같다() throws IOException {
+		// 실제 운영 (2026-12-11): 곱슬머리가 머리 폭을 재는 범위(키의 30%) 끝에 걸리는 칸과 안 걸리는 칸이 있어 얼굴이 커졌다 작아졌다 했다
+		BufferedImage candidate = new BufferedImage(CELL, CELL, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = candidate.createGraphics();
+		person(g, CELL / 2, CELL, 3, POSE_COLORS[0], true, 16, 4);
+		curls(g, CELL / 2, CELL, 3, 16);
+		g.dispose();
+		BufferedImage poses = poses();
+		double[] units = { 4, 4, 5, 4, 3.5, 4.5 };
+		int[] legs = { 16, 16, 16, 22, 16, 16 };
+		g = poses.createGraphics();
+		for (int i = 0; i < 6; i++) {
+			curls(g, (i % 3) * 320 + 160, (i / 3) * 320 + 300, units[i], legs[i]);
+		}
+		g.dispose();
+
+		BufferedImage sheet = read(processor.spriteSheet(png(poses), png(candidate)));
+
+		for (int i = 0; i < 12; i++) {
+			assertThat(widthAt(cell(sheet, i), CELL - 168 + 20)).as("칸 %d 머리 폭", i).isBetween(76, 80); // 후보의 머리 폭 78
+		}
+	}
+
+	/** 머리 양옆으로 퍼진 머리카락: 키(40 + legLength)의 약 31% 높이에서 시작 */
+	private static void curls(Graphics2D g, int cx, int bottom, double u, int legLength) {
+		int top = bottom - (int) Math.round((40 + legLength) * u);
+		g.setColor(HAIR);
+		g.fillRect(cx - (int) Math.round(18 * u), top + (int) Math.round(17.5 * u), (int) Math.round(36 * u), (int) Math.round(4 * u));
+	}
+
+	private static int widthAt(BufferedImage img, int y) {
+		int n = 0;
+		for (int x = 0; x < img.getWidth(); x++) {
+			n += (img.getRGB(x, y) >>> 24) > 128 ? 1 : 0;
+		}
+		return n;
+	}
+
+	@Test
+	void 정지_그림과_다른_걷기_시트를_알아본다() throws IOException {
+		BufferedImage candidate = new BufferedImage(CELL, CELL, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = candidate.createGraphics();
+		person(g, CELL / 2, CELL, 3, POSE_COLORS[0], true, 16, 4);
+		g.dispose();
+		assertThat(processor.checkSheet(png(sheetOf(3, POSE_COLORS[0], false)), png(candidate))).isEmpty();
+		assertThat(processor.checkSheet(png(sheetOf(3, POSE_COLORS[1], false)), png(candidate))).containsExactly(SheetIssue.CLOTHES_COLOR);
+		assertThat(processor.checkSheet(png(sheetOf(3.3, POSE_COLORS[0], false)), png(candidate))).contains(SheetIssue.FACE_SIZE);
+		assertThat(processor.checkSheet(png(sheetOf(3, POSE_COLORS[0], true)), png(candidate))).contains(SheetIssue.HOLES);
+	}
+
+	/** 첫 칸은 후보와 같고, 4번 칸만 크기 unit·옷 색 body·구멍이 다른 시트 */
+	private static BufferedImage sheetOf(double unit, Color body, boolean hole) {
+		BufferedImage sheet = new BufferedImage(CELL * 4, CELL * 3, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = sheet.createGraphics();
+		for (int i = 0; i < 12; i++) {
+			person(g, i % 4 * CELL + CELL / 2, (i / 4 + 1) * CELL, i == 4 ? unit : 3, i == 4 ? body : POSE_COLORS[0], false, 16, 4);
+		}
+		g.dispose();
+		if (hole) {
+			for (int y = 0; y < 14; y++) {
+				for (int x = 0; x < 14; x++) {
+					sheet.setRGB(CELL / 2 - 7 + x, CELL * 2 - 85 + y, 0);
+				}
+			}
+		}
+		return sheet;
+	}
+
 	private static BufferedImage cell(BufferedImage sheet, int i) {
 		return sheet.getSubimage((i % 4) * CELL, (i / 4) * CELL, CELL, CELL);
 	}

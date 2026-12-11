@@ -30,6 +30,8 @@ final class WalkSheetAssembler {
 	static final int POSE_ROWS = 2;
 	/** 목 위치(키의 비율). 이 아래만 늘려 키를 맞춘다 — 머리·얼굴은 비율을 유지해야 다른 사람처럼 안 보인다 */
 	private static final double NECK = 0.42;
+	/** 칸끼리 머리 크기를 맞출 때 재는 부분: 키의 위 22%. 옆으로 퍼진 머리카락은 대개 그 아래에서 시작한다 */
+	private static final double HEAD_PART = 0.22;
 	/** 방향을 비교할 때 보는 부분: 키의 위쪽 절반(머리와 어깨). 다리는 포즈마다 달라서 뺀다 */
 	private static final double DIRECTION_PART = 0.5;
 	private static final int SIGNATURE_SIZE = 32;
@@ -49,7 +51,7 @@ final class WalkSheetAssembler {
 
 		// 머리 폭은 후보 기준: 후보는 머리 크기를 신랑 비율로 맞췄는데(HeadNormalizer) 걷기 그림은 맞추기 전의 AI 원본을 보고 그려서,
 		// 첫 칸(정지)의 머리를 기준으로 하면 서 있을 때와 걸을 때 머리 크기가 달랐다. 첫 칸도 다른 칸처럼 맞춘다
-		int headWidth = (int) Math.round(headSpan(body)[2] * (double) height / body.getHeight());
+		int headWidth = (int) Math.round(span(body, (int) Math.round(body.getHeight() * HEAD_PART))[2] * (double) height / body.getHeight());
 		List<BufferedImage> frames = new ArrayList<>();
 		for (BufferedImage cell : cells) {
 			frames.add(fit(cell, headWidth, height));
@@ -77,7 +79,7 @@ final class WalkSheetAssembler {
 			int cellX = (i % SPRITE_COLUMNS) * CHARACTER_SIZE;
 			int cellY = (i / SPRITE_COLUMNS) * CHARACTER_SIZE;
 			g.setClip(cellX, cellY, CHARACTER_SIZE, CHARACTER_SIZE); // 다리를 넓게 벌린 칸이 옆 칸으로 넘어가지 않게
-			int[] head = headSpan(frame);
+			int[] head = span(frame, (int) Math.round(height * HEAD_PART));
 			g.drawImage(frame, cellX + CHARACTER_SIZE / 2 - head[3], cellY + CHARACTER_SIZE - frame.getHeight(), null);
 		}
 		g.dispose();
@@ -86,7 +88,13 @@ final class WalkSheetAssembler {
 
 	/** 머리 폭을 headWidth 로 맞춘 뒤(전체 배율), 목 아래만 세로로 늘리거나 줄여 키를 height 로 */
 	private static BufferedImage fit(BufferedImage cell, int headWidth, int height) {
-		double k = (double) headWidth / headSpan(cell)[2];
+		// 머리를 재는 높이(완성된 키의 HEAD_PART)를 원래 크기로 되돌리려면 배율이 필요하고, 배율은 머리 폭으로 정한다 → 몇 번 되풀이해 맞춘다.
+		// 칸마다 "제 키의 30%" 를 재던 예전 방식은 AI 가 그린 키가 칸마다 달라 재는 높이가 어긋났고,
+		// 옆으로 퍼진 곱슬머리가 어떤 칸에서만 걸려 머리가 커졌다 작아졌다 했다 (2026-12-11 운영)
+		double k = (double) height / cell.getHeight();
+		for (int i = 0; i < 8; i++) {
+			k = (double) headWidth / span(cell, (int) Math.round(height * HEAD_PART / k))[2];
+		}
 		BufferedImage scaled = ImagePostProcessor.resize(cell,
 				Math.max(1, (int) Math.round(cell.getWidth() * k)), Math.max(1, (int) Math.round(cell.getHeight() * k)));
 		int neck = Math.min((int) (scaled.getHeight() * NECK), height - 1);
@@ -184,7 +192,19 @@ final class WalkSheetAssembler {
 		if (top < 0) {
 			throw new IllegalStateException("칸에 캐릭터가 없습니다");
 		}
-		int headBottom = top + (int) ((bottom - top + 1) * 0.3);
+		return span(img, (int) ((bottom - top + 1) * 0.3));
+	}
+
+	/** 캐릭터 맨 위에서 rows 줄 안의 {왼쪽, 오른쪽, 폭, 가운데} */
+	static int[] span(BufferedImage img, int rows) {
+		int top = 0;
+		while (top < img.getHeight() && emptyRow(img, top)) {
+			top++;
+		}
+		if (top == img.getHeight()) {
+			throw new IllegalStateException("칸에 캐릭터가 없습니다");
+		}
+		int headBottom = Math.min(img.getHeight(), top + rows);
 		int left = Integer.MAX_VALUE;
 		int right = -1;
 		for (int y = top; y < Math.max(headBottom, top + 1); y++) {
@@ -196,6 +216,15 @@ final class WalkSheetAssembler {
 			}
 		}
 		return new int[] { left, right, right - left + 1, (left + right + 1) / 2 };
+	}
+
+	private static boolean emptyRow(BufferedImage img, int y) {
+		for (int x = 0; x < img.getWidth(); x++) {
+			if (opaque(img.getRGB(x, y))) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** 머리와 어깨 부분을 32x32 로 줄인 색 (투명도를 곱해서: 투명한 곳은 0) */

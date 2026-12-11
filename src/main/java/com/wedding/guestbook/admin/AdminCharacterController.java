@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.wedding.guestbook.character.CharacterResponse;
+import com.wedding.guestbook.character.AdminCharacterResponse;
 import com.wedding.guestbook.character.CharacterService;
 import com.wedding.guestbook.character.GuestCharacter;
 import com.wedding.guestbook.storage.StorageService;
@@ -29,13 +29,13 @@ public class AdminCharacterController {
 
 	/** 삭제한 것은 빼고, 최신순 */
 	@GetMapping
-	public List<CharacterResponse> list() {
+	public List<AdminCharacterResponse> list() {
 		return service.allForAdmin().stream().map(this::response).toList();
 	}
 
 	/** 삭제한 것만, 최신순 */
 	@GetMapping("/deleted")
-	public List<CharacterResponse> deleted() {
+	public List<AdminCharacterResponse> deleted() {
 		return service.deletedForAdmin().stream().map(this::response).toList();
 	}
 
@@ -57,7 +57,7 @@ public class AdminCharacterController {
 		service.deletePermanently(id).forEach(storage::delete);
 	}
 
-	private CharacterResponse response(GuestCharacter character) {
-		return CharacterResponse.full(character, service.imageForAdmin(character), storage);
+	private AdminCharacterResponse response(GuestCharacter character) {
+		return AdminCharacterResponse.of(character, service.imageForAdmin(character), storage);
 	}
 }

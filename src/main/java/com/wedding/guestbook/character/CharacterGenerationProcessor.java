@@ -19,10 +19,12 @@ import com.wedding.guestbook.generation.CandidateGenerator;
 import com.wedding.guestbook.generation.ImagePostProcessor;
 import com.wedding.guestbook.generation.WebpEncoder;
 import com.wedding.guestbook.generation.PhotoRejectedException;
+import com.wedding.guestbook.generation.SheetIssue;
 import com.wedding.guestbook.generation.SpriteSheetGenerator;
 import com.wedding.guestbook.storage.StorageService;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * 대기열 워커가 꺼낸 작업을 실제로 처리한다.
@@ -31,6 +33,7 @@ import lombok.RequiredArgsConstructor;
  * <p>돈 아끼기 규칙: 후보는 칸(slot)마다 따로 만들고 성공한 장은 바로 저장한다.
  * 재시도할 때는 저장되지 않은 칸만 다시 만든다.
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class CharacterGenerationProcessor {
@@ -119,17 +122,34 @@ public class CharacterGenerationProcessor {
 		byte[] poses = spriteSheetGenerator.generateSpriteSheet(source != null ? source : candidate);
 		byte[] sheet = postProcessor.spriteSheet(poses, candidate);
 
+		List<SheetIssue> issues = checkSheet(characterId, sheet, candidate);
+
 		String key = "characters/%s/sprite-%s.webp".formatted(characterId, uniqueSuffix());
 		storage.put(key, WebpEncoder.lossless(sheet), WebpEncoder.MIME_TYPE);
 		String previous = tx.execute(status -> {
 			GuestCharacter saved = load(characterId);
 			String old = saved.getSpriteKey();
-			saved.spriteReady(key, ImagePostProcessor.SPRITE_COLUMNS, ImagePostProcessor.SPRITE_ROWS);
+			saved.spriteReady(key, ImagePostProcessor.SPRITE_COLUMNS, ImagePostProcessor.SPRITE_ROWS, issues);
 			return old;
 		});
 		// 만들 때마다 새 이름이라 예전 시트는 따로 지운다 (DB 가 새 키를 가리킨 뒤에)
 		if (previous != null && !previous.equals(key)) {
 			deleteFile(previous);
+		}
+	}
+
+	/** 정지 그림과 비교해 다른 점을 관리자 화면에 알린다. 다시 만들지는 않는다. 검사가 실패해도 하객의 입장은 막지 않는다 */
+	private List<SheetIssue> checkSheet(UUID characterId, byte[] sheet, byte[] candidate) {
+		try {
+			List<SheetIssue> issues = postProcessor.checkSheet(sheet, candidate);
+			if (!issues.isEmpty()) {
+				log.warn("걷기 시트 확인 필요 character={} {}", characterId, issues);
+			}
+			return issues;
+		}
+		catch (RuntimeException e) {
+			log.warn("걷기 시트 검사를 하지 못했다 character={} {}", characterId, e.toString());
+			return List.of();
 		}
 	}
 

@@ -1,7 +1,12 @@
 package com.wedding.guestbook.character;
 
 import java.time.OffsetDateTime;
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
+
+import com.wedding.guestbook.generation.SheetIssue;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -60,6 +65,9 @@ public class GuestCharacter {
 
 	private Short spriteRows;
 
+	/** 걷기 시트 자동 검사 결과: SheetIssue 이름을 쉼표로 이은 값. null 이면 문제 없음 */
+	private String spriteIssues;
+
 	/** 삭제 표시. 정원·방명록 목록에서 빠진다. 관리자 삭제는 내용을 남기고(복구할 수 있게), 보관 기간이 끝난 비동의 캐릭터는 내용까지 비운다 */
 	private boolean deleted;
 
@@ -99,6 +107,7 @@ public class GuestCharacter {
 		spriteKey = null;
 		spriteColumns = null;
 		spriteRows = null;
+		spriteIssues = null;
 		deleted = true;
 	}
 
@@ -116,7 +125,9 @@ public class GuestCharacter {
 		status = CharacterStatus.CHOOSING;
 	}
 
-	void spriteReady(String key, int columns, int rows) {
+	/** @param issues 걷기 시트 자동 검사에서 걸린 점 (관리자 화면의 "확인 필요") */
+	void spriteReady(String key, int columns, int rows, List<SheetIssue> issues) {
+		spriteIssues = issues.isEmpty() ? null : issues.stream().map(Enum::name).collect(Collectors.joining(","));
 		spriteKey = key;
 		spriteColumns = (short) columns;
 		spriteRows = (short) rows;
@@ -135,6 +146,11 @@ public class GuestCharacter {
 		failureReason = reason;
 	}
 
+
+	/** 걷기 시트 자동 검사에서 걸린 점. 없으면 빈 목록 */
+	public List<SheetIssue> spriteIssues() {
+		return spriteIssues == null ? List.of() : Arrays.stream(spriteIssues.split(",")).map(SheetIssue::valueOf).toList();
+	}
 
 	public int retriesLeft() {
 		return Math.max(0, MAX_RETRIES - retryCount);

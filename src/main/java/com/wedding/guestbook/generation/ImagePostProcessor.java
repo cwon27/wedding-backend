@@ -123,12 +123,50 @@ public class ImagePostProcessor {
 	public byte[] spriteSheet(byte[] generated, byte[] candidate) {
 		BufferedImage poses = toArgb(read(generated));
 		removeBackground(poses);
-		removeMagentaLeftovers(poses);
-		BufferedImage sheet = WalkSheetAssembler.assemble(poses, toArgb(read(candidate)));
+		BufferedImage still = toArgb(read(candidate));
+		if (!wearsPurple(still)) {
+			removeMagentaLeftovers(poses);
+		}
+		BufferedImage sheet = WalkSheetAssembler.assemble(poses, still);
 		// 걷기 그림은 피부를 밝히기 전의 후보 원본을 보고 그려서, 고른 후보와 피부색을 맞추려고 한 번 밝힌다
 		brightenSkin(sheet);
 		return png(sheet);
 	}
+
+	/** 걷기 시트를 정지 그림과 비교해 눈에 띄게 다른 점 (SheetCheck). 없으면 빈 목록 */
+	public List<SheetIssue> checkSheet(byte[] sheet, byte[] candidate) {
+		return SheetCheck.check(toArgb(read(sheet)), toArgb(read(candidate)));
+	}
+
+	/**
+	 * 정지 그림에 원래 보라색이 많은가 (보라 옷·머리). 그러면 걷기 그림의 "남은 보라" 지우기를 건너뛴다 —
+	 * 보라 앞치마의 색(117,47,100)이 지우는 기준에 딱 걸려 화질 얼룩 따라 구멍이 숭숭 뚫린 하객이 있었다 (2026-12-11 운영).
+	 * 건너뛰면 머리카락 틈에 작은 보라 점이 남을 수 있지만 옷이 지워지는 것보다 낫다.
+	 * 그 하객은 18%, 다른 하객 10명은 모두 0% 였다
+	 */
+	private static boolean wearsPurple(BufferedImage still) {
+		int total = 0;
+		int purple = 0;
+		for (int y = 0; y < still.getHeight(); y++) {
+			for (int x = 0; x < still.getWidth(); x++) {
+				int argb = still.getRGB(x, y);
+				if (alpha(argb) < 128) {
+					continue;
+				}
+				total++;
+				int r = (argb >> 16) & 0xFF;
+				int g = (argb >> 8) & 0xFF;
+				int b = argb & 0xFF;
+				if (Math.abs(r - b) < 60 && Math.min(r, b) - g > 35) {
+					purple++;
+				}
+			}
+		}
+		return purple > total * PURPLE_CLOTHES;
+	}
+
+	/** 보라가 캐릭터 넓이의 이만큼 넘으면 찌꺼기가 아니라 옷·머리 색으로 본다 */
+	private static final double PURPLE_CLOTHES = 0.02;
 
 	/** 얼굴이 오른쪽을 보는가. 후보는 왼쪽을 봐야 한다 (몸통·포즈 템플릿이 왼쪽). 정면이거나 얼굴을 못 찾으면 false */
 	public boolean facesRight(byte[] png) {

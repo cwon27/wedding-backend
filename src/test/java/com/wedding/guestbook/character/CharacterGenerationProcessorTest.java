@@ -298,6 +298,19 @@ class CharacterGenerationProcessorTest {
 	}
 
 	@Test
+	void 걷기_시트가_정지_그림과_다르면_관리자가_볼_수_있게_적어_둔다() {
+		// 가짜 걷기 시트의 옷은 늘 0번 후보 색이다 → 2번 후보를 고르면 옷 색이 다르다. 다시 만들지는 않는다 (비용)
+		chose(2, null);
+		processor.generateSpriteSheet(character.getId());
+		assertThat(character.getStatus()).isEqualTo(CharacterStatus.COMPLETE);
+		assertThat(character.spriteIssues()).contains(com.wedding.guestbook.generation.SheetIssue.CLOTHES_COLOR);
+
+		chose(0, null);
+		processor.generateSpriteSheet(character.getId());
+		assertThat(character.spriteIssues()).isEmpty(); // 다시 만들어 괜찮아지면 지워진다
+	}
+
+	@Test
 	void 걷기_시트를_다시_만들면_새_이름으로_저장하고_예전_파일은_지운다() {
 		chose(0, null);
 		processor.generateSpriteSheet(character.getId());
