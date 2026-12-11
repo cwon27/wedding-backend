@@ -407,6 +407,62 @@ class WalkSheetTest {
 		}
 	}
 
+	@Test
+	void 칸마다_윗옷_길이가_달라도_밑단은_정지_칸과_같다() throws IOException {
+		// 실제 AI 그림 (2026-12-11): 아랫줄 칸의 티셔츠·점퍼를 짧게 그려서 걸을 때 밑단이 오르내렸다
+		BufferedImage poses = sameClothesPoses();
+		Graphics2D g = poses.createGraphics();
+		g.setColor(HAIR); // 다리와 같은 색의 바지 허리: 윗옷이 그만큼 짧아진다
+		for (int i = 0; i < 6; i++) {
+			int bottom = (i / 3) * 320 + 300;
+			int shorter = i < 3 ? 0 : 10;
+			g.fillRect((i % 3) * 320 + 160 - 40, bottom - 64 - shorter, 80, 12 + shorter);
+		}
+		g.dispose();
+
+		BufferedImage sheet = read(processor.spriteSheet(png(poses), candidate()));
+
+		int still = hem(cell(sheet, 0));
+		for (int i = 1; i < 12; i++) {
+			assertThat(hem(cell(sheet, i))).as("칸 %d 밑단", i).isEqualTo(still);
+		}
+	}
+
+	/** 가운데 열에서 윗옷(빨강)이 끝나는 줄 */
+	private static int hem(BufferedImage cell) {
+		int y = CELL - 1;
+		while (!near(new Color(cell.getRGB(CELL / 2, y)), POSE_COLORS[0])) {
+			y--;
+		}
+		return y;
+	}
+
+	@Test
+	void 손을_고정해도_손과_바지_사이에_틈이_생기지_않는다() throws IOException {
+		// 손 안쪽이 칸마다 1~2px 다르면, 포즈의 손을 지운 자리가 바지와 손 사이의 흰 줄로 남았다
+		BufferedImage poses = sameClothesPoses();
+		Graphics2D g = poses.createGraphics();
+		for (int i = 0; i < 6; i++) {
+			int cx = (i % 3) * 320 + 160;
+			int bottom = (i / 3) * 320 + 300;
+			int inside = i == 0 ? 0 : 4; // 걷는 칸은 바지가 좁고 손이 안쪽으로 들어와 있다
+			g.setColor(new Color(i == 0 ? 0x7090B0 : 0x506080));
+			g.fillRect(cx - 40 + inside, bottom - 64, 80 - 2 * inside, 30);
+			g.setColor(SKIN);
+			g.fillRect(cx - 56, bottom - 64, 16 + inside, 12);
+			g.fillRect(cx + 40 - inside, bottom - 64, 16 + inside, 12);
+		}
+		g.dispose();
+
+		BufferedImage sheet = read(processor.spriteSheet(png(poses), candidate()));
+
+		for (int i = 0; i < 12; i++) {
+			BufferedImage cell = cell(sheet, i);
+			int y = CELL - 45; // 손 높이의 가운데
+			assertThat(widthAt(cell, y)).as("칸 %d 는 빈틈없이 이어진다", i).isEqualTo(widthSpan(cell, y));
+		}
+	}
+
 	private static boolean skin(int argb) {
 		return (argb >>> 24) > 128 && ((argb >> 16) & 0xFF) > 200 && ((argb >> 8) & 0xFF) > 150;
 	}

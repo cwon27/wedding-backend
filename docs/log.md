@@ -8,6 +8,7 @@ type: Log
 
 ## 2026-12-11
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — `UpperBodyLock`: 윗옷 밑단까지 정지 칸으로, 손 옆 틈 메우기, 평균 색으로 다른 옷 가리기. 근거: 운영 하객 11명의 실제 걷기 그림.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — 후보 1장 → 2장, 걷기 시트는 상체 고정·다리만(포즈 템플릿과 프롬프트), 치마 유지. 근거: 사용자 요청, 운영 하객 11명의 상체 변화 측정. 걷기 프롬프트는 하객 2명으로 실제 호출해 확인했고, 남은 흔들림은 후처리 `UpperBodyLock`(상체와 손은 정지 칸, 다리만 포즈)으로 없앰.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 4·8·10·15장 — 걷기 시트: 보라 옷이면 남은 보라 지우기 건너뛰기, 머리 폭을 위 22% 같은 높이에서 재기, 자동 검사(`SheetCheck`, V14)로 관리자 "확인 필요" 표시, 관리자 응답에 포트폴리오 동의. 근거: 운영 하객 2명의 문제(옷 색·얼굴 크기), 실제 그림 15개로 기준 확인.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 10·15장 — 관리자 하객 목록에서 이름을 쓰기 전인 캐릭터도 후보 그림을 보여 줌 (`imageForAdmin`). 근거: 사용자 요청.

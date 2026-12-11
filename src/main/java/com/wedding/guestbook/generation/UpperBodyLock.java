@@ -28,11 +28,15 @@ final class UpperBodyLock {
 	private static final double TORSO_TO = 0.62;
 	private static final double SEAM_FROM = 0.58;
 	private static final double SEAM_TO = 0.80;
-	/** 몸통 띠의 평균 색 차이(R+G+B+투명도, 캐릭터가 있는 점만)가 이보다 크면 다른 그림으로 본다. 실제 그림 두 명은 23 ~ 65, 옷 색이 다르면 142 이상 */
-	private static final double MAX_TORSO_DIFFERENCE = 90;
+	/** 몸통 띠의 평균 색 차이(R+G+B+투명도, 캐릭터가 있는 점만)가 이보다 크면 다른 그림으로 본다. 실제 하객 11명은 16 ~ 102(점퍼를 짧게 그린 칸), 옷 색이 다르면 142 이상 */
+	private static final double MAX_TORSO_DIFFERENCE = 120;
+	/** 몸통 띠의 평균 색(R+G+B)이 이보다 다르면 다른 옷으로 본다. 위 값만으로는 "같은 점퍼를 짧게 그린 칸"(102)과 "빨강 옷과 주황 옷"(112)을 가르기 어렵다 */
+	private static final double MAX_COLOR_DIFFERENCE = 60;
 	/** 잇는 선이 한 칸 옆으로 갈 때 위아래로 움직일 수 있는 최대 칸 수와 그 비용 */
 	private static final int SEAM_STEP = 3;
 	private static final double SEAM_STEP_COST = 3;
+	/** 똑같이 비슷하면 아래쪽에서 잇는다: 윗옷 밑단까지 정지 칸이 되어, 밑단을 짧게 그린 칸에서도 오르내리지 않는다 */
+	private static final double SEAM_HEIGHT_COST = 3;
 
 	/** 손으로 보는 피부색 덩어리: 위 끝이 이보다 위, 아래 끝이 이보다 위 (키의 비율). 맨다리·베이지 바지는 더 아래까지 이어져서 빠진다 */
 	private static final double HAND_TOP_ABOVE = 0.74;
@@ -72,7 +76,7 @@ final class UpperBodyLock {
 		BufferedImage bestImage = null;
 		int bestX = 0;
 		int bestY = 0;
-		for (int step = -6; step <= 6; step++) {
+		for (int step = -12; step <= 12; step++) {
 			double k = scale * (1 + step / 100.0);
 			BufferedImage scaled = ImagePostProcessor.resize(pose, Math.max(1, (int) Math.round(pose.getWidth() * k)),
 					Math.max(1, (int) Math.round(pose.getHeight() * k)));
@@ -94,11 +98,17 @@ final class UpperBodyLock {
 		if (bestImage == null || best > MAX_TORSO_DIFFERENCE) {
 			return null;
 		}
+		double color = averageColorDifference(target, premultiplied(bestImage), torsoTop, torsoBottom, bestY);
+		if (color > MAX_COLOR_DIFFERENCE) {
+			return null;
+		}
 		BufferedImage legs = stretchLegs(bestImage, bestX, bestY, torsoBottom, w, h);
 		boolean[][] stillHands = hands(still);
+		int[][] before = premultiplied(legs);
 		eraseHands(legs, stillHands);
 		BufferedImage out = join(still, target, legs);
 		pasteHands(out, still, stillHands);
+		fillSlits(out, target, before);
 		return out;
 	}
 
@@ -117,6 +127,31 @@ final class UpperBodyLock {
 			}
 		}
 		return (double) sum / count;
+	}
+
+	private static double averageColorDifference(int[][] target, int[][] pose, int from, int to, int dy) {
+		double[] a = averageColor(target, from, to);
+		double[] b = averageColor(pose, from - dy, to - dy);
+		return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+	}
+
+	private static double[] averageColor(int[][] img, int from, int to) {
+		double[] sum = new double[3];
+		int count = 0;
+		for (int y = Math.max(0, from); y < Math.min(img.length, to); y++) {
+			for (int argb : img[y]) {
+				if (argb >>> 24 > 128) {
+					sum[0] += (argb >> 16) & 0xFF;
+					sum[1] += (argb >> 8) & 0xFF;
+					sum[2] += argb & 0xFF;
+					count++;
+				}
+			}
+		}
+		for (int i = 0; i < 3; i++) {
+			sum[i] /= Math.max(1, count);
+		}
+		return sum;
 	}
 
 	/** 포즈를 제자리에 놓고, splitY 아래(다리)를 바닥까지 세로로 늘리거나 줄인다 */
@@ -151,7 +186,7 @@ final class UpperBodyLock {
 						cameFrom[x][r] = r + t;
 					}
 				}
-				next[r] = min + colorDistance(target[from + r][x], other[from + r][x]);
+				next[r] = min + colorDistance(target[from + r][x], other[from + r][x]) + (rows - r) * SEAM_HEIGHT_COST;
 			}
 			cost = next;
 		}
@@ -210,6 +245,30 @@ final class UpperBodyLock {
 				if (y <= bottoms[x] || touching[y][x] || around[y][x] && dark(still.getRGB(x, y))) {
 					out.setRGB(x, y, still.getRGB(x, y));
 				}
+			}
+		}
+	}
+
+	/** 포즈의 손을 지운 자리가 손과 옷 사이의 가는 틈으로 남으면 옆의 어두운 점(외곽선)으로 메운다. 두 그림 모두 원래 비어 있던 곳은 둔다 */
+	private static void fillSlits(BufferedImage out, int[][] still, int[][] pose) {
+		int w = out.getWidth();
+		int h = out.getHeight();
+		for (int y = (int) (h * SEAM_FROM); y < h * HAND_BOTTOM_ABOVE; y++) {
+			int last = -1; // 마지막으로 본 캐릭터 점
+			for (int x = 0; x < w; x++) {
+				if (out.getRGB(x, y) >>> 24 <= 128) {
+					continue;
+				}
+				if (last >= 0 && x - last - 1 <= outline(h) + 1) {
+					int left = out.getRGB(last, y);
+					int right = out.getRGB(x, y);
+					for (int gap = last + 1; gap < x; gap++) {
+						if (still[y][gap] >>> 24 > 128 || pose[y][gap] >>> 24 > 128) {
+							out.setRGB(gap, y, dark(left) ? left : right);
+						}
+					}
+				}
+				last = x;
 			}
 		}
 	}
