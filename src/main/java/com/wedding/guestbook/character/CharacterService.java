@@ -85,7 +85,7 @@ public class CharacterService {
 	 */
 	public boolean full() {
 		Guestbook guestbook = guestbook();
-		return characters.countByGuestbookId(guestbook.getId()) >= guestbook.getMaxCharacters();
+		return characters.countByGuestbookIdAndDeletedFalse(guestbook.getId()) >= guestbook.getMaxCharacters();
 	}
 
 	public Guestbook guestbook() {
@@ -220,7 +220,7 @@ public class CharacterService {
 	/**
 	 * 관리자: 캐릭터 삭제. 삭제 표시(deleted)만 켜서 정원·방명록 목록에서 뺀다 (다른 하객 화면도 since 폴링으로 10초 안에 뺀다).
 	 * 이름·메시지·그림 파일은 그대로 둔다 — 나중에 복구해 달라고 하면 표시만 끄면 된다.
-	 * 파일을 건드리지 않아서 만드는 중이어도 지울 수 있다. 기기는 그대로라 그 하객이 새로 만들 수는 없다.
+	 * 파일을 건드리지 않아서 만드는 중이어도 지울 수 있다. 기기는 그대로라 그 하객이 새로 만들 수는 없다 (완전 삭제하면 만들 수 있다).
 	 */
 	@Transactional
 	public void delete(UUID characterId) {
@@ -250,20 +250,49 @@ public class CharacterService {
 	 * 후보의 그림 경로와 캐릭터의 이름·메시지·그림 경로를 비우고 삭제 표시를 켠다. 실제 파일은 부른 쪽이 지운다
 	 */
 	private List<String> purge(GuestCharacter character) {
+		List<CharacterCandidate> saved = candidates.findByCharacterIdAndRoundOrderBySlot(character.getId(), CANDIDATE_ROUND);
+		List<String> files = filesOf(character, saved);
+		saved.forEach(CharacterCandidate::clearImage); // 트랜잭션 안이라 바뀐 값은 끝날 때 UPDATE 로 저장된다 (변경 감지)
+		character.purge();
+		return files;
+	}
+
+	/** 이 캐릭터의 파일 키 전부: 남은 사진, 고른 그림, 후보와 그 AI 원본, 걷기 시트 */
+	private static List<String> filesOf(GuestCharacter character, List<CharacterCandidate> saved) {
 		Set<String> files = new LinkedHashSet<>();
 		addIfPresent(files, character.getPhotoKey());
 		addIfPresent(files, character.getImageKey());
-		List<CharacterCandidate> saved = candidates.findByCharacterIdAndRoundOrderBySlot(character.getId(), CANDIDATE_ROUND);
 		for (CharacterCandidate candidate : saved) {
 			if (candidate.getImageKey() != null) {
 				files.add(candidate.getImageKey());
 				files.add(CharacterGenerationProcessor.sourceKey(candidate.getImageKey()));
 			}
-			candidate.clearImage(); // 트랜잭션 안이라 바뀐 값은 끝날 때 UPDATE 로 저장된다 (변경 감지)
 		}
 		addIfPresent(files, character.getSpriteKey());
-		character.purge();
 		return List.copyOf(files);
+	}
+
+	/**
+	 * 관리자: 완전 삭제. DB 기록을 DELETE 한다 (후보와 작업 기록은 외래키 on delete cascade 로 같이 지워진다). 되돌릴 수 없다.
+	 * 실수를 막으려고 먼저 삭제(표시)한 캐릭터만 받는다. 기기 기록도 사라져서 그 하객은 새로 만들 수 있다.
+	 *
+	 * @return 지울 파일 키. 파일은 부른 쪽이 DB 트랜잭션이 끝난 뒤 지운다
+	 */
+	@Transactional
+	public List<String> deletePermanently(UUID characterId) {
+		GuestCharacter character = characters.findById(characterId)
+				.orElseThrow(() -> ApiException.notFound("NO_CHARACTER", "캐릭터를 찾을 수 없어요."));
+		if (!character.isDeleted()) {
+			throw ApiException.conflict("NOT_DELETED", "먼저 하객 목록에서 삭제한 캐릭터만 완전히 지울 수 있어요.");
+		}
+		if (character.getStatus() == CharacterStatus.PENDING_CANDIDATES || character.getStatus() == CharacterStatus.PENDING_SPRITE) {
+			// 지금 지우면 뒤늦게 만들어진 그림 파일이 주인 없이 저장소에 남는다
+			throw ApiException.conflict("STILL_GENERATING", "아직 그림을 만드는 중이에요. 1~2분 뒤에 다시 시도해 주세요.");
+		}
+		List<String> files = filesOf(character,
+				candidates.findByCharacterIdAndRoundOrderBySlot(characterId, CANDIDATE_ROUND));
+		characters.delete(character);
+		return files;
 	}
 
 	private static void addIfPresent(Set<String> files, String key) {
@@ -277,6 +306,30 @@ public class CharacterService {
 	public List<GuestCharacter> allForAdmin() {
 		return characters.findByGuestbookIdOrderByCreatedAtDesc(guestbook().getId()).stream()
 				.filter(c -> !c.isDeleted())
+				.toList();
+	}
+
+	/**
+	 * 관리자 목록에 보여 줄 그림. 고른 그림(imageKey)은 이름을 쓸 때 정해지므로, 그 전에는 이미 만들어진 후보 그림을 대신 쓴다.
+	 * 아직 그림이 없으면 null. 하객용 목록에는 쓰지 않는다 — 이름을 쓰기 전의 캐릭터는 공개하지 않는다
+	 */
+	@Transactional(readOnly = true)
+	public String imageForAdmin(GuestCharacter character) {
+		if (character.getImageKey() != null) {
+			return character.getImageKey();
+		}
+		return candidates.findByCharacterIdAndRoundOrderBySlot(character.getId(), CANDIDATE_ROUND).stream()
+				.map(CharacterCandidate::getImageKey)
+				.filter(java.util.Objects::nonNull) // 보관 기간이 끝나 비운 후보
+				.findFirst()
+				.orElse(null);
+	}
+
+	/** 관리자: 삭제한 캐릭터만 (최신순) */
+	@Transactional(readOnly = true)
+	public List<GuestCharacter> deletedForAdmin() {
+		return characters.findByGuestbookIdOrderByCreatedAtDesc(guestbook().getId()).stream()
+				.filter(GuestCharacter::isDeleted)
 				.toList();
 	}
 
@@ -301,7 +354,7 @@ public class CharacterService {
 		if (characters.findByGuestbookIdAndDeviceId(guestbook.getId(), deviceId).isPresent()) {
 			throw ApiException.conflict("ALREADY_CREATED", "이 기기에서는 이미 캐릭터를 만들었어요.");
 		}
-		if (characters.countByGuestbookId(guestbook.getId()) >= guestbook.getMaxCharacters()) {
+		if (characters.countByGuestbookIdAndDeletedFalse(guestbook.getId()) >= guestbook.getMaxCharacters()) {
 			throw ApiException.conflict("GUESTBOOK_FULL", "방명록 인원이 가득 찼어요.");
 		}
 		// 창을 미리 열어 둔 사람이 그 사이 사진을 보내는 경우도 막는다 (사진을 저장하기 전이라 받아 두지도 않는다)

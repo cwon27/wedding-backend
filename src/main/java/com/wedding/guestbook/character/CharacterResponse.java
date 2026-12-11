@@ -30,11 +30,11 @@ public record CharacterResponse(
 			return new CharacterResponse(c.getId(), null, null, c.getStatus().name().toLowerCase(Locale.ROOT), null, null,
 					true, c.getCreatedAt());
 		}
-		return full(c, storage);
+		return full(c, c.getImageKey(), storage);
 	}
 
-	/** 관리자 화면용: 숨긴 캐릭터도 내용을 그대로 (무엇을 숨겼는지 보고 되돌릴 수 있게) */
-	public static CharacterResponse full(GuestCharacter c, StorageService storage) {
+	/** 관리자 화면용: 삭제한 캐릭터도 내용을 그대로. imageKey 는 이름을 쓰기 전이면 후보 그림 (CharacterService.imageForAdmin) */
+	public static CharacterResponse full(GuestCharacter c, String imageKey, StorageService storage) {
 		Sprite sprite = c.getSpriteKey() == null ? null
 				: new Sprite(storage.publicUrl(c.getSpriteKey()), c.getSpriteColumns(), c.getSpriteRows());
 		return new CharacterResponse(
@@ -42,7 +42,7 @@ public record CharacterResponse(
 				c.getName(),
 				c.getDialogue(),
 				c.getStatus().name().toLowerCase(Locale.ROOT),
-				c.getImageKey() == null ? null : storage.publicUrl(c.getImageKey()),
+				imageKey == null ? null : storage.publicUrl(imageKey),
 				sprite,
 				c.isDeleted(),
 				c.getCreatedAt());

@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-11T00:48:45Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-11T02:05:00Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -815,7 +815,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | `GeminiSpriteSheetGeneratorTest` | 캐릭터 다음에 포즈 템플릿, 3:2 2K 요청, JPEG/PNG 형식 알아내기, 이미지 없음 = 재시도할 수 있는 오류, 프롬프트(상체 크기·도트·방향, 도트 굵기는 IMAGE 1 그대로이고 "큰 블록·굵은 외곽선" 요청 없음, 모든 칸에서 머리와 몸을 같은 방향으로), 템플릿 없으면 시작 거부 |
 | `CharacterGenerationProcessorTest` | 빠진 칸만 다시 만들기, AI 사용 불가 예외는 감싸지 않고 그대로, AI 원본 같이 저장, 머리 비율이 틀린 칸만 한 번 더(최대 2장), 얼굴이 반대쪽이면 사진을 뒤집어 한 번 더·그래도 반대면 그림을 뒤집기, 걷기는 고른 후보의 AI 원본으로(없으면 후보 그림), 후보·걷기 시트를 무손실 WebP(`image/webp`)로 만들 때마다 새 이름으로 저장, 걷기 시트를 다시 만들면 예전 파일 삭제, AI 원본은 비공개 키(확장자와 상관없이), 성공한 장 보관, 일부 거절이면 있는 후보로 고르기, 모두 거절이면 거절 예외, 포기 시 처리, 원본 사진 삭제 시점 |
 | `GuestCharacterTest` | 다시 만들기 횟수(5), 실패 이유, 사진 떼어 내기 |
-| `CharacterServiceTest` | 하객 인원이 다 차면 `full` + `GUESTBOOK_FULL`(사진 저장 전), 한 명이라도 남으면 아님, 서버 잠금(닫혀 있거나 값이 없으면 `CREATION_CLOSED`, 사진 저장 전; 오타 값이면 시작 거부), 사진만으로 만들기 시작, 필수 동의 없으면 `CONSENT_REQUIRED`(사진 저장 전), 동의 시각·포트폴리오 동의 저장, 포트폴리오는 선택, AI 작업 자리가 다 차면 `GENERATION_BUSY`, 사진 없으면 `PHOTO_REQUIRED`, 고를 때 이름·메시지 저장, 빈 이름·메시지 거절, 이름 10자·메시지 50자 경계(공백 제외), 만드는 중에도 저장된 후보부터 내려주기, 관리자 삭제(표시만, 내용·파일 그대로), 만드는 중에도 삭제 가능, 관리자 목록에서 삭제한 것 빼기, 보관 기간 끝 포트폴리오 비동의·관리자 삭제 캐릭터를 소프트 삭제(행 유지, 이름·메시지·그림 경로 null, 후보 행도 유지) + 파일 삭제, 없는 캐릭터 404 |
+| `CharacterServiceTest` | 하객 인원이 다 차면 `full` + `GUESTBOOK_FULL`(사진 저장 전), 한 명이라도 남으면 아님, 서버 잠금(닫혀 있거나 값이 없으면 `CREATION_CLOSED`, 사진 저장 전; 오타 값이면 시작 거부), 사진만으로 만들기 시작, 필수 동의 없으면 `CONSENT_REQUIRED`(사진 저장 전), 동의 시각·포트폴리오 동의 저장, 포트폴리오는 선택, AI 작업 자리가 다 차면 `GENERATION_BUSY`, 사진 없으면 `PHOTO_REQUIRED`, 고를 때 이름·메시지 저장, 빈 이름·메시지 거절, 이름 10자·메시지 50자 경계(공백 제외), 만드는 중에도 저장된 후보부터 내려주기, 관리자 삭제(표시만, 내용·파일 그대로), 만드는 중에도 삭제 가능, 관리자 목록에서 삭제한 것 빼기, 삭제한 것만 보기, 관리자에게는 이름을 쓰기 전이어도 후보 그림 보여 주기, 완전 삭제(기록 DELETE + 지울 파일 전부, 삭제 안 한 것·만드는 중이면 거절), 하객 수는 삭제한 것 빼고 세기, 보관 기간 끝 포트폴리오 비동의·관리자 삭제 캐릭터를 소프트 삭제(행 유지, 이름·메시지·그림 경로 null, 후보 행도 유지) + 파일 삭제, 없는 캐릭터 404 |
 | `R2StorageServiceTest` | 키로 버킷 고르기(`private/` → 비공개), 캐릭터 그림 1년 캐시·웨딩 사진과 비공개는 no-store, 공개 주소, 비공개 키는 공개 주소 거부, 설정값이 비면 시작 거부 (S3 클라이언트는 가짜) |
 | `LocalStorageServiceTest` | 갤러리 캐시 규칙, `private/` 경로는 `/files` 로 안 내려줌, 비공개 키는 공개 주소 거부 |
 | `WebpEncoderTest` | PNG → WebP 파일(RIFF/WEBP 머리), 무손실이라 투명도까지 픽셀이 그대로, 이미지가 아니면 예외 |
@@ -946,8 +946,10 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 | `POST /api/admin/gallery` (multipart) | 관리자 | 사진 추가. 20장이 차면 409 `GALLERY_FULL` |
 | `DELETE /api/admin/gallery/{id}` | 관리자 | 사진 삭제 (파일도 지움) |
 | `PUT /api/admin/gallery/order` | 관리자 | 사진 순서 저장: `{ photoIds: [...] }` 보여 줄 순서대로 전부. 지금 사진들과 다르면 400 `INVALID_ORDER` |
-| `GET /api/admin/characters` | 관리자 | 하객 캐릭터 (삭제한 것은 빼고, 최신순) |
+| `GET /api/admin/characters` | 관리자 | 하객 캐릭터 (삭제한 것은 빼고, 최신순). 이름을 쓰기 전이면 고른 그림이 없어서 만들어진 후보 그림을 대신 준다 (`imageForAdmin`). 하객용 목록에는 주지 않는다 |
 | `DELETE /api/admin/characters/{id}` | 관리자 | 삭제: 정원·방명록 목록에서 뺀다 (`deleted` 표시만, 내용은 남아 복구 가능) |
+| `GET /api/admin/characters/deleted` | 관리자 | 삭제한 캐릭터만 (최신순) |
+| `DELETE /api/admin/characters/{id}/permanent` | 관리자 | 완전 삭제: DB 기록과 그림 파일까지. 삭제한 캐릭터만(아니면 409 `NOT_DELETED`), 만드는 중이면 409 `STILL_GENERATING` |
 
 - **계좌는 jsonb 한 칸**: 계좌 수가 정해져 있지 않아 `[{holder, bank, number}]` 목록을 `@JdbcTypeCode(SqlTypes.JSON)` 으로 저장한다.
   표를 따로 만들 만큼 따로 조회할 일이 없다.
@@ -962,7 +964,11 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 - **캐릭터 삭제** (예전 "숨기기" 를 바꿈): 하객의 삭제 요청이나 부적절한 캐릭터에 쓴다. **삭제 표시(`deleted`)만 켜고 이름·메시지·그림 파일은 그대로 둔다**
   — 나중에 복구해 달라고 하면 표시만 끄면 된다. 표시가 바뀌면 `@PreUpdate` 가 `updatedAt` 을 갱신해 다른 하객 화면도 since 폴링으로 10초 안에 정원에서 뺀다.
   하객용 목록(`CharacterResponse.of`)은 삭제 표시만 `deleted: true` 로 내려주고 이름·메시지·그림은 빼서 보낸다 (개발자 도구로도 못 보게). 관리자 목록에서는 빠진다.
-  파일을 건드리지 않아서 만드는 중이어도 지울 수 있다. 기기는 그대로라 그 하객이 새로 만들 수는 없고, 하객 상한(200명)에도 센다.
+  파일을 건드리지 않아서 만드는 중이어도 지울 수 있다. 기기는 그대로라 그 하객이 새로 만들 수는 없다.
+  **하객 상한(200명)과 현황의 하객 수에서는 뺀다** (`countByGuestbookIdAndDeletedFalse`). 예전에는 삭제한 것도 세서 현황(삭제 포함)과 하객 목록(삭제 제외)의 수가 달랐고, 삭제해도 자리가 비지 않았다.
+- **완전 삭제 (`deletePermanently`)**: 삭제한 캐릭터를 DB 에서 DELETE 하고(후보·작업 기록은 `on delete cascade`) 그림 파일(고른 그림, 후보와 AI 원본, 걷기 시트, 남은 사진)을 지운다. 되돌릴 수 없다.
+  실수를 막으려고 두 단계다: 먼저 삭제한 것만 받는다. AI 가 만드는 중이면 거절한다 — 기록을 먼저 지우면 뒤늦게 저장된 파일이 주인 없이 남는다.
+  파일은 DB 트랜잭션이 끝난 뒤 컨트롤러가 지운다. 기기 기록도 사라져서 그 하객은 새로 만들 수 있다.
 - **보관 기간 (`RetentionCleanup`)**: 동의 문구대로 `app.retention.delete-at`(2027-05-01 00:00 KST, 예식 4월 10일 뒤)이 지나면
   **포트폴리오 활용에 동의하지 않은 캐릭터 + 관리자가 삭제한 캐릭터**(`findPurgeTargets`: `portfolioConsent = false or deleted = true`)의 그림 파일(후보·AI 원본·걷기 시트·남은 사진)을 저장소에서 지우고,
   DB 는 **소프트 삭제**한다 (만드는 중인 것까지, `purgeExpired`). 관리자가 삭제한 캐릭터는 포트폴리오에 동의했어도 다시 보일 일이 없어 같이 지운다. 포트폴리오에 동의했고 삭제되지 않은 캐릭터만 남는다:

@@ -140,7 +140,7 @@ class CharacterServiceTest {
 	@Test
 	void 하객_인원이_다_차면_가득_찼다고_알리고_새로_만들기를_막는다() {
 		// 하객 화면은 만들기 창을 열기 전에 묻고(full), 가득 찼으면 창 대신 안내만 띄운다. 창을 거치지 않은 요청도 서버가 막는다
-		when(characters.countByGuestbookId(1L)).thenReturn(300L);
+		when(characters.countByGuestbookIdAndDeletedFalse(1L)).thenReturn(300L);
 
 		assertThat(service.full()).isTrue();
 		assertThatThrownBy(() -> service.create(DEVICE, photo(), AGREED))
@@ -151,7 +151,7 @@ class CharacterServiceTest {
 
 	@Test
 	void 한_명이라도_남았으면_가득_차지_않았다() {
-		when(characters.countByGuestbookId(1L)).thenReturn(299L);
+		when(characters.countByGuestbookIdAndDeletedFalse(1L)).thenReturn(299L);
 
 		assertThat(service.full()).isFalse();
 	}
@@ -365,6 +365,67 @@ class CharacterServiceTest {
 		assertThatThrownBy(() -> service.retry(DEVICE, null))
 				.isInstanceOf(ApiException.class)
 				.extracting("code").isEqualTo("NO_RETRIES_LEFT");
+	}
+
+	@Test
+	void 삭제한_캐릭터만_따로_볼_수_있다() {
+		GuestCharacter shown = GuestCharacter.create(1L, "a");
+		GuestCharacter removed = GuestCharacter.create(1L, "b");
+		removed.markDeleted();
+		when(characters.findByGuestbookIdOrderByCreatedAtDesc(1L)).thenReturn(List.of(shown, removed));
+
+		assertThat(service.allForAdmin()).containsExactly(shown);
+		assertThat(service.deletedForAdmin()).containsExactly(removed);
+	}
+
+	@Test
+	void 관리자에게는_이름을_쓰기_전이어도_만들어진_그림을_보여_준다() {
+		// 고른 그림(imageKey)은 이름을 쓸 때 정해진다. 그 전에는 빈칸이라 누가 누구인지 알 수 없었다
+		GuestCharacter choosing = existing(CharacterStatus.CHOOSING);
+		when(candidates.findByCharacterIdAndRoundOrderBySlot(eq(choosing.getId()), anyShort()))
+				.thenReturn(List.of(new CharacterCandidate(choosing.getId(), (short) 0, 0, "characters/x/candidates/0-0-a.webp")));
+		GuestCharacter making = GuestCharacter.create(1L, "making"); // 아직 그림이 없다
+
+		assertThat(service.imageForAdmin(choosing)).isEqualTo("characters/x/candidates/0-0-a.webp");
+		assertThat(service.imageForAdmin(making)).isNull();
+		assertThat(service.imageForAdmin(finished())).isNotNull();
+	}
+
+	@Test
+	void 완전_삭제는_기록을_지우고_지울_파일을_모두_알려_준다() {
+		GuestCharacter character = finished();
+		character.markDeleted();
+		when(characters.findById(character.getId())).thenReturn(Optional.of(character));
+		String image = character.getImageKey();
+
+		List<String> files = service.deletePermanently(character.getId());
+
+		assertThat(files).contains(image, CharacterGenerationProcessor.sourceKey(image), character.getSpriteKey());
+		verify(characters).delete(character);
+		verify(storage, never()).delete(anyString()); // 파일은 DB 트랜잭션이 끝난 뒤 부른 쪽이 지운다
+	}
+
+	@Test
+	void 삭제하지_않은_캐릭터는_완전_삭제할_수_없다() {
+		// 되돌릴 수 없는 일이라 두 단계로: 먼저 삭제(정원에서 빼기), 그다음 삭제된 캐릭터에서 완전 삭제
+		GuestCharacter character = finished();
+		when(characters.findById(character.getId())).thenReturn(Optional.of(character));
+
+		assertThatThrownBy(() -> service.deletePermanently(character.getId()))
+				.isInstanceOf(ApiException.class).extracting("code").isEqualTo("NOT_DELETED");
+		verify(characters, never()).delete(any());
+	}
+
+	@Test
+	void AI_가_만드는_중이면_완전_삭제를_미룬다() {
+		// 기록을 먼저 지우면 뒤늦게 만들어진 그림 파일이 주인 없이 저장소에 남는다
+		GuestCharacter character = existing(CharacterStatus.PENDING_SPRITE);
+		character.markDeleted();
+		when(characters.findById(character.getId())).thenReturn(Optional.of(character));
+
+		assertThatThrownBy(() -> service.deletePermanently(character.getId()))
+				.isInstanceOf(ApiException.class).extracting("code").isEqualTo("STILL_GENERATING");
+		verify(characters, never()).delete(any());
 	}
 
 	/** 다 만든 캐릭터: 후보 0번을 골라 걷기 시트까지 있다 */

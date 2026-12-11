@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.wedding.guestbook.character.CharacterResponse;
 import com.wedding.guestbook.character.CharacterService;
+import com.wedding.guestbook.character.GuestCharacter;
 import com.wedding.guestbook.storage.StorageService;
 
 import lombok.RequiredArgsConstructor;
@@ -29,9 +30,14 @@ public class AdminCharacterController {
 	/** 삭제한 것은 빼고, 최신순 */
 	@GetMapping
 	public List<CharacterResponse> list() {
-		return service.allForAdmin().stream().map(c -> CharacterResponse.full(c, storage)).toList();
+		return service.allForAdmin().stream().map(this::response).toList();
 	}
 
+	/** 삭제한 것만, 최신순 */
+	@GetMapping("/deleted")
+	public List<CharacterResponse> deleted() {
+		return service.deletedForAdmin().stream().map(this::response).toList();
+	}
 
 	/**
 	 * 삭제: 정원·방명록 목록에서 뺀다 (하객의 삭제 요청, 부적절한 캐릭터). 이름·메시지·그림은 남겨 두어 나중에 복구할 수 있다.
@@ -41,5 +47,17 @@ public class AdminCharacterController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void delete(@PathVariable UUID id) {
 		service.delete(id);
+	}
+
+	/** 완전 삭제: 이미 삭제한 캐릭터의 DB 기록과 그림 파일을 지운다. 되돌릴 수 없다 */
+	@DeleteMapping("/{id}/permanent")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void deletePermanently(@PathVariable UUID id) {
+		// 파일은 DB 트랜잭션(deletePermanently)이 끝난 뒤에 지운다 (롤백됐는데 파일만 지워지면 되돌릴 수 없다)
+		service.deletePermanently(id).forEach(storage::delete);
+	}
+
+	private CharacterResponse response(GuestCharacter character) {
+		return CharacterResponse.full(character, service.imageForAdmin(character), storage);
 	}
 }

@@ -8,6 +8,8 @@ type: Log
 
 ## 2026-12-11
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 10·15장 — 관리자 하객 목록에서 이름을 쓰기 전인 캐릭터도 후보 그림을 보여 줌 (`imageForAdmin`). 근거: 사용자 요청.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 7·10·15장 — 관리자 "삭제된 캐릭터" 목록과 완전 삭제 API, 하객 수(현황·상한)에서 삭제한 캐릭터 제외. 근거: 사용자 요청, 현황과 목록의 수가 다름. 개발 DB·R2 로 기록과 파일이 지워지는 것 확인.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — 얼굴 방향 검사(`FaceDirection`): 오른쪽을 보는 후보는 사진을 뒤집어 한 번 다시, 걷기 시트는 칸마다 얼굴 방향을 직접 잼. 근거: 운영 하객 1명의 다리가 얼굴·몸과 반대 (사용자 확인), 실제 하객 11명으로 기준 확인.
 
 ## 2026-12-10

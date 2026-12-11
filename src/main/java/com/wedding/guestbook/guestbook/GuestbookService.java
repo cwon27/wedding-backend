@@ -78,7 +78,7 @@ public class GuestbookService {
 	@Transactional(readOnly = true)
 	public Status status() {
 		Guestbook guestbook = guestbook();
-		return new Status(characters.countByGuestbookId(guestbook.getId()), guestbook.getMaxCharacters(),
+		return new Status(characters.countByGuestbookIdAndDeletedFalse(guestbook.getId()), guestbook.getMaxCharacters(),
 				photos.countByGuestbookId(guestbook.getId()), MAX_GALLERY_PHOTOS);
 	}
 

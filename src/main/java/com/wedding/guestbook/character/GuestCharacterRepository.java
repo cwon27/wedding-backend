@@ -32,7 +32,8 @@ public interface GuestCharacterRepository extends JpaRepository<GuestCharacter, 
 	/** 실패한 뒤 오래 남아 있는 사진 (FailedPhotoCleanup) */
 	List<GuestCharacter> findByStatusAndPhotoKeyIsNotNullAndUpdatedAtBefore(CharacterStatus status, java.time.OffsetDateTime before);
 
-	long countByGuestbookId(Long guestbookId);
+	/** 하객 수. 관리자가 삭제한 캐릭터는 세지 않는다 (현황, 만들기 인원 상한이 같이 쓴다) */
+	long countByGuestbookIdAndDeletedFalse(Long guestbookId);
 
 	List<GuestCharacter> findByGuestbookIdOrderByCreatedAtDesc(Long guestbookId);
 
