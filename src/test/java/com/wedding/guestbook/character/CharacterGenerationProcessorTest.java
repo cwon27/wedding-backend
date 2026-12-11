@@ -36,6 +36,7 @@ import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.wedding.guestbook.generation.AiUnavailableException;
+import com.wedding.guestbook.config.AppProperties;
 import com.wedding.guestbook.generation.CandidateGenerator;
 import com.wedding.guestbook.generation.FakeImageGenerator;
 import com.wedding.guestbook.generation.ImagePostProcessor;
@@ -81,8 +82,15 @@ class CharacterGenerationProcessorTest {
 			return inv.getArgument(0);
 		});
 
-		processor = new CharacterGenerationProcessor(characters, candidates, generator, spriteGenerator,
-				new ImagePostProcessor(), storage, new DirectTransactionTemplate(), executor);
+		processor = processor(2);
+	}
+
+	/** @param candidateCount 하객마다 만들 후보 수 (CANDIDATE_COUNT 설정) */
+	private CharacterGenerationProcessor processor(int candidateCount) {
+		AppProperties props = new AppProperties(null, null, null,
+				new AppProperties.Generation("fake", candidateCount, "fake", null, null, null, null), null, null, null);
+		return new CharacterGenerationProcessor(characters, candidates, generator, spriteGenerator,
+				new ImagePostProcessor(), storage, new DirectTransactionTemplate(), executor, props);
 	}
 
 	@AfterEach
@@ -91,12 +99,29 @@ class CharacterGenerationProcessorTest {
 	}
 
 	@Test
-	void 하객마다_후보_두_장을_만들어_고르게_한다() {
+	void 설정이_2면_후보_두_장을_만들어_고르게_한다() {
 		processor.generateCandidates(character.getId());
 
-		assertThat(CandidateGenerator.CANDIDATE_COUNT).isEqualTo(2);
 		assertThat(slots()).containsExactlyInAnyOrder(0, 1);
 		assertThat(generator.calls.values()).containsOnly(1); // 한 장씩만
+	}
+
+	@Test
+	void 설정이_1이면_후보_한_장만_만든다() {
+		// 운영은 아직 1장 (2장 고르기는 로컬에서 시험 중). 두 장을 만들면 쓰지도 않을 그림에 돈이 든다
+		processor(1).generateCandidates(character.getId());
+
+		assertThat(slots()).containsExactly(0);
+		assertThat(generator.calledSlots).hasSize(1);
+		assertThat(character.getStatus()).isEqualTo(CharacterStatus.CHOOSING);
+	}
+
+	@Test
+	void 후보_수_설정이_범위를_벗어나면_시작하지_않는다() {
+		// 0 이면 만들 것이 없어 빈 고르기 화면이 되고, 큰 값은 하객마다 AI 비용이 그만큼 든다
+		for (int count : new int[] { 0, 5 }) {
+			assertThatThrownBy(() -> processor(count)).isInstanceOf(IllegalStateException.class).hasMessageContaining("CANDIDATE_COUNT");
+		}
 	}
 
 	@Test
@@ -170,7 +195,7 @@ class CharacterGenerationProcessorTest {
 
 	@Test
 	void 사진_거절이면_사진_거절_예외() {
-		for (int slot = 0; slot < CandidateGenerator.CANDIDATE_COUNT; slot++) {
+		for (int slot = 0; slot < 2; slot++) {
 			generator.failWith.put(slot, new PhotoRejectedException("거절"));
 		}
 
@@ -219,7 +244,7 @@ class CharacterGenerationProcessorTest {
 			assertThat(source).startsWith("private/");
 			assertThat(storage.files).containsKey(source);
 		}
-		assertThat(savedCandidates).hasSize(CandidateGenerator.CANDIDATE_COUNT);
+		assertThat(savedCandidates).hasSize(2);
 	}
 
 	@Test

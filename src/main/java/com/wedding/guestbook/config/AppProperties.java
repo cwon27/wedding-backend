@@ -53,12 +53,19 @@ public record AppProperties(
 
 	/**
 	 * @param candidates         1단계(사진 → 후보) 생성기: fake | gemini
+	 * @param candidateCount     하객마다 만들 후보 수 (1 ~ 4). 1 이면 고르는 단계 없이 그 한 장을 쓴다. 한 장 늘 때마다 하객 1명에 약 $0.034
 	 * @param sprite             2단계(후보 → 걷기 시트) 생성기: fake (PixelLab 예정)
 	 * @param staleAfter         RUNNING 이 이 시간을 넘으면 서버가 꺼져 멈춘 작업으로 본다
 	 * @param staleCheckInterval 멈춘 작업을 확인하는 간격
 	 */
-	public record Generation(String candidates, String sprite, Duration workerDelay,
+	public record Generation(String candidates, int candidateCount, String sprite, Duration workerDelay,
 			Duration staleAfter, Duration staleCheckInterval, Gemini gemini) {
+
+		public Generation {
+			if (candidateCount < 1 || candidateCount > 4) {
+				throw new IllegalStateException("CANDIDATE_COUNT 는 1 ~ 4 여야 합니다: " + candidateCount);
+			}
+		}
 	}
 
 	/**

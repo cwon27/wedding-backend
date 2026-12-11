@@ -4,13 +4,13 @@ This file provides guidance to Claude Code when working with code in this reposi
 
 ## Status
 
-웨딩 방명록의 백엔드(Spring Boot 4, Java 21, Gradle). 하객이 사진을 올리면 AI(Gemini) 가 픽셀 캐릭터 후보 2장을 만들고,
+웨딩 방명록의 백엔드(Spring Boot 4, Java 21, Gradle). 하객이 사진을 올리면 AI(Gemini) 가 픽셀 캐릭터 후보(`CANDIDATE_COUNT`, 운영 1장 / 로컬 2장 시험 중)를 만들고,
 그 캐릭터로 걷기 시트(6포즈 → 12칸)를 만들어 하객 화면(`wedding-frontend` 레포)에 내려준다.
-순서는 사진 + 동의 → 후보 2장 중 하나 고르기 + 이름·메시지 → 정원에서 입장 대기 → 걷기. 결과가 마음에 안 들어 다시 뽑는 기능은 없고, 생성에 실패했을 때만 다시 시도한다(기기당 5번).
+순서는 사진 + 동의 → (후보가 2장이면 고르기) 이름·메시지 → 정원에서 입장 대기 → 걷기. 결과가 마음에 안 들어 다시 뽑는 기능은 없고, 생성에 실패했을 때만 다시 시도한다(기기당 5번).
 
 - 지금 단계: **운영 배포됨** (Railway 싱가포르 + 운영 Supabase, 하객 화면 `https://wedding.cwon.dev`, 관리자 `https://wedding-admin.cwon.dev`).
   캐릭터 만들기는 develop 에서 개발·테스트 중이고 운영에서는 아직 잠겨 있다 (프론트 `VITE_CHARACTER_CREATION` + 서버 `CHARACTER_CREATION`).
-  로컬은 `.env` 의 생성기 설정을 따르고, 실제 AI 로 시험할 때는 `CANDIDATE_GENERATOR=gemini SPRITE_GENERATOR=gemini` 로 띄운다 (1명 약 $0.12).
+  로컬은 `.env` 의 생성기 설정을 따르고, 실제 AI 로 시험할 때는 `CANDIDATE_GENERATOR=gemini SPRITE_GENERATOR=gemini` 로 띄운다 (1명 약 $0.09, 후보 2장이면 $0.12).
 - 개인정보: 원본 사진은 캐릭터를 만든 직후 지운다(실패하면 1시간 뒤). 로그·오류 기록에 사진 Base64 를 남기지 않는다(`ErrorSummary`).
   원본 사진·AI 원본은 `private/` 키 — 공개 주소를 만들지 않는다 (R2 는 비공개 버킷, 로컬은 `/files` 404).
   관리자 삭제는 `deleted` 표시만(복구 가능), 2027-05-01 에는 포트폴리오 비동의·관리자 삭제 캐릭터를 소프트 삭제(`RetentionCleanup`).
