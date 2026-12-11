@@ -8,6 +8,7 @@ type: Log
 
 ## 2026-12-11
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — 후보를 1장으로 고정, `CANDIDATE_COUNT` 설정과 2장 고르기 제거. 근거: 사용자 결정.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — `UpperBodyLock`: 정지 칸의 손과 겹치는 것만 손으로 보기. 근거: 운영 하객 1명의 베이지 바지 허벅지가 지워짐.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — 후보 수를 설정 `CANDIDATE_COUNT`(기본 1)로. 근거: 사용자가 2장 고르기는 로컬에서 더 시험하고 걷기 변경만 먼저 배포하기로 함.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — `UpperBodyLock`: 윗옷 밑단까지 정지 칸으로, 손 옆 틈 메우기, 평균 색으로 다른 옷 가리기. 근거: 운영 하객 11명의 실제 걷기 그림.

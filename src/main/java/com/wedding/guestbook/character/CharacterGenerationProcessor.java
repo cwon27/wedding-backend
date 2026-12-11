@@ -14,7 +14,6 @@ import java.util.stream.IntStream;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import com.wedding.guestbook.config.AppProperties;
 import com.wedding.guestbook.generation.AiUnavailableException;
 import com.wedding.guestbook.generation.CandidateGenerator;
 import com.wedding.guestbook.generation.ImagePostProcessor;
@@ -52,7 +51,6 @@ public class CharacterGenerationProcessor {
 	private final StorageService storage;
 	private final TransactionTemplate tx;
 	private final ExecutorService generationExecutor;
-	private final AppProperties props;
 
 	/**
 	 * 사진 → 빠진 칸의 후보를 동시에 만들어 한 장씩 저장 → 다 모이면 CHOOSING.
@@ -63,7 +61,7 @@ public class CharacterGenerationProcessor {
 	public void generateCandidates(UUID characterId) {
 		GuestCharacter character = load(characterId);
 		Set<Integer> done = savedSlots(characterId);
-		List<Integer> missing = IntStream.range(0, props.generation().candidateCount())
+		List<Integer> missing = IntStream.range(0, CandidateGenerator.CANDIDATE_COUNT)
 				.filter(slot -> !done.contains(slot))
 				.boxed()
 				.toList();
@@ -108,7 +106,7 @@ public class CharacterGenerationProcessor {
 			throw new PhotoRejectedException("후보 %d장 모두 거절: %s".formatted(failures.size(), failures.getFirst().getMessage()));
 		}
 		throw new IllegalStateException("후보 %d장 중 %d장 실패 (성공한 %d장은 저장됨): %s".formatted(
-				props.generation().candidateCount(), failures.size(), saved, failures.getFirst().getMessage()),
+				CandidateGenerator.CANDIDATE_COUNT, failures.size(), saved, failures.getFirst().getMessage()),
 				failures.getFirst());
 	}
 
