@@ -111,6 +111,34 @@ class GeminiSpriteSheetGeneratorTest {
 	}
 
 	@Test
+	void 프롬프트는_상체를_고정하고_다리만_움직이게_한다() {
+		// 운영 하객 11명: 걸을 때 칸이 바뀔 때마다 상체 그림의 절반이 달라져 어수선했다 (2026-12-11 사용자)
+		assertThat(GeminiSpriteSheetGenerator.PROMPT)
+				.contains("THE UPPER BODY IS FROZEN", "Only the legs and feet move", "arms do not swing")
+				.doesNotContain("Only the legs, feet and arms move", "foot and arm positions");
+	}
+
+	@Test
+	void 프롬프트는_치마를_바지로_바꾸지_않게_한다() {
+		// 긴 원피스를 입은 하객이 걷는 칸에서 바지처럼 다리가 갈라졌다. 템플릿의 바지는 다리 위치만 알려 주는 것이다
+		assertThat(GeminiSpriteSheetGenerator.PROMPT)
+				.contains("SKIRTS AND DRESSES", "Never turn a skirt into trousers", "one single piece of cloth");
+	}
+
+	@Test
+	void 포즈_템플릿의_상체는_여섯_칸이_모두_같다() throws Exception {
+		// AI 는 글보다 같이 보낸 그림을 따른다: 템플릿의 팔·몸통이 칸마다 다르면 글로 고정하라고 해도 흔들린다
+		var sheet = javax.imageio.ImageIO.read(getClass().getResourceAsStream("/" + GeminiSpriteSheetGenerator.POSE_TEMPLATE));
+		for (int cell = 1; cell < 6; cell++) {
+			for (int y = 0; y < 230; y++) {
+				for (int x = 0; x < 320; x++) {
+					assertThat(sheet.getRGB(cell % 3 * 320 + x, cell / 3 * 320 + y)).isEqualTo(sheet.getRGB(x, y));
+				}
+			}
+		}
+	}
+
+	@Test
 	void 포즈_템플릿이_없으면_시작하지_않는다() {
 		assertThatThrownBy(() -> new GeminiSpriteSheetGenerator(new GeminiClient(RestClient.create(), PROPS), new byte[0]))
 				.isInstanceOf(IllegalStateException.class);

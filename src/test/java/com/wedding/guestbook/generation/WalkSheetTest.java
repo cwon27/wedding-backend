@@ -338,6 +338,99 @@ class WalkSheetTest {
 		return sheet;
 	}
 
+	/** 옷이 모두 같은 6포즈. 아랫줄은 머리만 8% 크고 몸은 같다 (AI 가 실제로 이렇게 그린다). 다리는 칸마다 벌린 폭이 다르다 */
+	private static BufferedImage sameClothesPoses() {
+		BufferedImage img = new BufferedImage(960, 640, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = img.createGraphics();
+		g.setColor(MAGENTA);
+		g.fillRect(0, 0, 960, 640);
+		for (int i = 0; i < 6; i++) {
+			int cx = (i % 3) * 320 + 160;
+			int bottom = (i / 3) * 320 + 300;
+			person(g, cx, bottom, 4, POSE_COLORS[0], true, 16, 2 + i);
+			g.setColor(new Color(0x2050A0)); // 가슴 무늬
+			g.fillRect(cx - 20, bottom - 120, 12, 24);
+			if (i >= 3) {
+				g.setColor(HAIR);
+				g.fillRect(cx - 56, bottom - 224 - 4, 112, 60);
+				g.setColor(SKIN);
+				g.fillRect(cx - 48, bottom - 192, 56, 48);
+			}
+		}
+		g.dispose();
+		return img;
+	}
+
+	@Test
+	void 걷는_칸의_얼굴과_상체는_정지_칸과_똑같고_다리만_다르다() throws IOException {
+		// 칸마다 상체가 조금씩 달라 걸을 때 어수선했다 (2026-12-11 운영 하객 11명: 칸이 바뀔 때마다 상체 그림의 절반이 달라짐)
+		BufferedImage sheet = read(processor.spriteSheet(png(sameClothesPoses()), candidate()));
+
+		BufferedImage still = cell(sheet, 0);
+		for (int i = 1; i < 12; i++) {
+			BufferedImage cell = cell(sheet, i);
+			for (int y = 0; y < CELL - 168 + 95; y++) { // 머리끝 ~ 허리 조금 위 (키 168 의 57%)
+				for (int x = 0; x < CELL; x++) {
+					assertThat(cell.getRGB(x, y)).as("칸 %d (%d,%d)", i, x, y).isEqualTo(still.getRGB(x, y));
+				}
+			}
+		}
+		// 다리는 포즈마다 다르다: 5번째 포즈(8번째 칸)는 정지보다 넓게 벌린다
+		assertThat(widthSpan(cell(sheet, 7), CELL - 10)).isGreaterThan(widthSpan(still, CELL - 10) + 10);
+	}
+
+	@Test
+	void 칸마다_손_높이가_달라도_걷는_칸의_손은_정지_칸과_같다() throws IOException {
+		// 실제 AI 그림 (2026-12-11): 잇는 선이 손목을 지나가 팔은 정지 칸, 손은 걷는 칸 것이 되어 손이 오르내리고 팔 길이가 달라 보였다
+		BufferedImage poses = sameClothesPoses();
+		double[] handBottoms = { 42, 43, 43.5, 41, 40.5, 42 }; // 머리끝에서 손끝까지 (키 56)
+		Graphics2D g = poses.createGraphics();
+		g.setColor(SKIN);
+		for (int i = 0; i < 6; i++) {
+			int cx = (i % 3) * 320 + 160;
+			int top = (i / 3) * 320 + 300 - 224;
+			int armHeight = (int) Math.round((handBottoms[i] - 24) * 4);
+			g.fillRect(cx - 56, top + 96, 16, armHeight);
+			g.fillRect(cx + 40, top + 96, 16, armHeight);
+		}
+		g.dispose();
+
+		BufferedImage sheet = read(processor.spriteSheet(png(poses), candidate()));
+
+		for (int i = 1; i < 12; i++) {
+			for (int y = CELL - 168 + 72; y < CELL; y++) { // 어깨 아래
+				for (int x = 0; x < CELL; x++) {
+					assertThat(skin(cell(sheet, i).getRGB(x, y))).as("칸 %d (%d,%d) 손", i, x, y)
+							.isEqualTo(skin(cell(sheet, 0).getRGB(x, y)));
+				}
+			}
+		}
+	}
+
+	private static boolean skin(int argb) {
+		return (argb >>> 24) > 128 && ((argb >> 16) & 0xFF) > 200 && ((argb >> 8) & 0xFF) > 150;
+	}
+
+	@Test
+	void 몸통이_정지_칸과_너무_다르면_억지로_잇지_않는다() throws IOException {
+		// 옷 색이 칸마다 다른 그림: 정지 칸의 상체를 붙이면 위아래가 다른 옷이 된다 → 예전처럼 그 칸 그림을 그대로 쓴다
+		BufferedImage sheet = read(processor.spriteSheet(png(poses()), candidate()));
+
+		assertThat(sheet.getRGB(CELL + CELL / 2, CELL - 168 + 85)).isNotEqualTo(sheet.getRGB(CELL / 2, CELL - 168 + 85));
+	}
+
+	private static int widthSpan(BufferedImage img, int y) {
+		int left = -1;
+		int right = -1;
+		for (int x = 0; x < img.getWidth(); x++) {
+			if ((img.getRGB(x, y) >>> 24) > 128) {
+				left = left < 0 ? x : left;
+				right = x;
+			}
+		}
+		return right - left + 1;
+	}
+
 	private static BufferedImage cell(BufferedImage sheet, int i) {
 		return sheet.getSubimage((i % 4) * CELL, (i / 4) * CELL, CELL, CELL);
 	}

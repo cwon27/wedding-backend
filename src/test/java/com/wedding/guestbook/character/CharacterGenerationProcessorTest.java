@@ -91,16 +91,43 @@ class CharacterGenerationProcessorTest {
 	}
 
 	@Test
-	void 하객마다_캐릭터는_한_장만_만든다() {
-		// 예전엔 후보 4장 중에 골랐는데, 고르는 단계를 없애고 1장으로 줄였다
-		assertThat(CandidateGenerator.CANDIDATE_COUNT).isEqualTo(1);
+	void 하객마다_후보_두_장을_만들어_고르게_한다() {
+		processor.generateCandidates(character.getId());
+
+		assertThat(CandidateGenerator.CANDIDATE_COUNT).isEqualTo(2);
+		assertThat(slots()).containsExactlyInAnyOrder(0, 1);
+		assertThat(generator.calls.values()).containsOnly(1); // 한 장씩만
+	}
+
+	@Test
+	void 한_장만_실패하면_재시도_때_그_장만_다시_만든다() {
+		generator.failWith.put(1, new IllegalStateException("timeout"));
+		assertThatThrownBy(() -> processor.generateCandidates(character.getId())).isInstanceOf(IllegalStateException.class);
+		assertThat(slots()).containsExactly(0); // 돈 들인 한 장은 남는다
+
+		generator.failWith.clear();
+		processor.generateCandidates(character.getId());
+
+		assertThat(slots()).containsExactlyInAnyOrder(0, 1);
+		assertThat(generator.calls.get(0)).isEqualTo(1);
+		assertThat(character.getStatus()).isEqualTo(CharacterStatus.CHOOSING);
+	}
+
+	@Test
+	void 한_장만_거절되면_남은_한_장으로_고르기_단계로_간다() {
+		generator.failWith.put(1, new PhotoRejectedException("거절"));
+
+		processor.generateCandidates(character.getId());
+
+		assertThat(slots()).containsExactly(0);
+		assertThat(character.getStatus()).isEqualTo(CharacterStatus.CHOOSING);
 	}
 
 	@Test
 	void 캐릭터가_만들어지면_고르기_단계로_가고_원본_사진을_지운다() {
 		processor.generateCandidates(character.getId());
 
-		assertThat(slots()).containsExactly(0);
+		assertThat(slots()).containsExactlyInAnyOrder(0, 1);
 		assertThat(character.getStatus()).isEqualTo(CharacterStatus.CHOOSING);
 		assertThat(character.getPhotoKey()).isNull();
 		assertThat(storage.files).doesNotContainKey(PHOTO_KEY);
@@ -110,6 +137,7 @@ class CharacterGenerationProcessorTest {
 	void 재시도_때_이미_저장돼_있으면_다시_만들지_않는다() {
 		// 저장 직후 서버가 꺼지는 등으로 작업만 다시 돈 경우: 돈 들인 결과를 두 번 만들지 않는다
 		savedCandidates.add(new CharacterCandidate(character.getId(), 0, 0, "c0"));
+		slot1AlreadySaved();
 
 		processor.generateCandidates(character.getId());
 
@@ -120,6 +148,7 @@ class CharacterGenerationProcessorTest {
 	@Test
 	void 일시적_오류면_재시도하게_예외를_던지고_사진을_남긴다() {
 		generator.failWith.put(0, new IllegalStateException("timeout"));
+		generator.failWith.put(1, new IllegalStateException("timeout"));
 
 		assertThatThrownBy(() -> processor.generateCandidates(character.getId()))
 				.isNotInstanceOf(PhotoRejectedException.class);
@@ -217,19 +246,21 @@ class CharacterGenerationProcessorTest {
 
 	@Test
 	void 다시_만들어도_비율이_틀리면_더_만들지_않고_목표에_가까운_쪽을_저장한다() throws IOException {
+		slot1AlreadySaved(); // 0번 장만 본다
 		generator.oddTimes.put(0, 99);
 		generator.odd = ScriptedGenerator::tallPerson;
 
 		processor.generateCandidates(character.getId());
 
 		assertThat(generator.calls.get(0)).isEqualTo(2); // 비용 상한: 최대 2장
-		assertThat(slots()).containsExactly(0);
+		assertThat(slots()).containsExactly(1, 0);
 	}
 
 	@Test
 	void 얼굴이_반대쪽을_보는_캐릭터는_사진을_좌우로_뒤집어_한_번_다시_만든다() throws IOException {
 		// 실제 운영 (2026-12-10): 사진 속 사람이 오른쪽을 보고 있어 얼굴·몸은 오른쪽, 발만 템플릿대로 왼쪽인 캐릭터가 나왔다.
 		// 사진을 뒤집어 보내면 사람도 왼쪽을 보게 되어 템플릿과 맞는다
+		slot1AlreadySaved(); // 0번 장만 본다
 		storage.files.put(PHOTO_KEY, ScriptedGenerator.halfRedPhoto());
 		generator.oddTimes.put(0, 1);
 		generator.odd = () -> ScriptedGenerator.facingPerson(false);
@@ -258,7 +289,12 @@ class CharacterGenerationProcessorTest {
 	}
 
 	private byte[] saved() {
-		return storage.files.get(savedCandidates.getFirst().getImageKey());
+		return storage.files.get(savedCandidates.stream().filter(c -> c.getSlot() == 0).findFirst().orElseThrow().getImageKey());
+	}
+
+	/** 1번 장은 이미 저장돼 있다고 치고 0번 장만 보는 테스트용 */
+	private void slot1AlreadySaved() {
+		savedCandidates.add(new CharacterCandidate(character.getId(), 0, 1, "c1"));
 	}
 
 	@Test
@@ -281,7 +317,7 @@ class CharacterGenerationProcessorTest {
 
 		// 같은 주소의 내용이 바뀌지 않아야 CDN·브라우저가 오래 보관해도 예전 그림이 나오지 않는다
 		String key = savedCandidates.getFirst().getImageKey();
-		assertThat(key).matches("characters/%s/candidates/0-0-[0-9a-f]{8}[.]webp".formatted(character.getId()));
+		assertThat(key).matches("characters/%s/candidates/0-[01]-[0-9a-f]{8}[.]webp".formatted(character.getId()));
 		assertThat(storage.contentTypes.get(key)).isEqualTo("image/webp");
 		assertThat(isWebp(storage.files.get(key))).isTrue();
 	}

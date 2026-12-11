@@ -5,12 +5,15 @@ package com.wedding.guestbook.generation;
  * 구현체는 app.generation.candidates 설정으로 고른다 (GenerationConfig 참고).
  *
  * <p>한 번에 한 장씩 만든다. 칸(slot)마다 따로 만들고 성공한 장은 바로 저장한다 (CharacterGenerationProcessor).
- * 지금은 1칸이지만 칸 구조는 그대로 둬서, 장 수를 다시 늘려도 처리기는 그대로 쓴다.
+ * 장 수를 바꿔도 처리기는 그대로 쓴다.
  */
 public interface CandidateGenerator {
 
-	/** 하객마다 캐릭터 1장. 예전엔 4장 중에 골랐는데 고르는 단계를 없앴다 (사진 → 캐릭터 → 이름·메시지) */
-	int CANDIDATE_COUNT = 1;
+	/**
+	 * 하객마다 후보 2장을 만들어 고르게 한다 (2026-12-11 사용자). 4장 → 1장(고르는 단계 없음)으로 줄였다가,
+	 * 한 장뿐이면 마음에 안 들 때 그냥 나가는 하객이 있어서 2장으로 늘렸다. 한 명당 약 $0.034 더 든다
+	 */
+	int CANDIDATE_COUNT = 2;
 
 	/**
 	 * @param photo         하객 사진

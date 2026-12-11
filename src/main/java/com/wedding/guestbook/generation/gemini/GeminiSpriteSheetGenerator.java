@@ -18,6 +18,9 @@ public class GeminiSpriteSheetGenerator implements SpriteSheetGenerator {
 	 *
 	 * <ul>
 	 * <li>상체 크기: 칸마다 몸통 길이가 달라 걸을 때 상체가 커졌다 작아졌다 했다 → 몸통 높이·어깨 폭·허리선 높이를 같게 하라고 못 박는다.
+	 * <li>상체 고정 (2026-12-11): 운영 하객 11명을 재 보니 칸이 바뀔 때마다 상체 그림의 절반이 달라져 걸을 때 어수선했고, 손에 든 겉옷이 빠지기도 했다.
+	 *     팔을 흔들지 않고 상체를 첫 칸 그대로 두게 한다. AI 는 글보다 그림을 따르므로 포즈 템플릿도 6칸의 상체를 똑같이 만들었다 (tools/character-art/walk_poses.py).
+	 * <li>치마: 템플릿이 바지라서 긴 원피스가 걷는 칸에서 바지처럼 갈라졌다 → 템플릿의 바지는 발 위치만 알려 주는 것이라고 하고, 치마는 한 장의 천으로 두게 한다.
 	 * <li>도트: 6명을 한 장에 그리면 한 명이 작아서 도트가 잘아졌다 → IMAGE 1 과 같은 도트 크기를 쓰라고 하고(더 굵게도 잘게도 아니게), 2K 로 받는다.
 	 * <li>방향: 그래도 AI 가 통째로 좌우 반전해 그릴 때가 있어서, 후처리가 칸마다 방향을 재고 맞춘다.
 	 * <li>머리와 몸 방향: 머리는 6칸 모두 같은 쪽인데 몸통(지퍼·소매 줄무늬·어깨)만 칸마다 반대로 돌린 시트가 나왔다 (2026-12-08).
@@ -28,18 +31,26 @@ public class GeminiSpriteSheetGenerator implements SpriteSheetGenerator {
 			You will receive two images.
 			IMAGE 1 is our game character, standing still. It is the ONLY character to draw.
 			IMAGE 2 is a POSE TEMPLATE: six gray figures with blank gray heads in a 3-column by 2-row
-			grid. It shows ONLY body poses (where the legs, feet and arms are). It has no face, no hair
-			and no clothes on purpose.
+			grid. It shows ONLY where the legs and feet are. Its upper body is the same in all six cells.
+			It has no face and no hair on purpose, and its plain shirt and trousers are not clothes to copy.
 
 			THE MOST IMPORTANT RULES
 			- The head, face and hair in every cell must be copied from IMAGE 1, exactly as they are in
 			  IMAGE 1. Never invent a different face.
 			- Cell 1 (top-left) must be an exact copy of IMAGE 1: the same pose, the same size, the same
 			  position. This cell is the standing still frame.
-			- The UPPER BODY (head, neck, shoulders and torso down to the waist) is EXACTLY the same size
-			  in all six cells: the same torso height, the same shoulder width, the same waist line height.
-			  Only the legs, feet and arms move. Never draw the torso longer, shorter, wider or narrower
-			  than in cell 1.
+			- THE UPPER BODY IS FROZEN: everything above the waist is the same picture in all six cells, as if it
+			  was copied and pasted from cell 1: the head, hair, neck, shoulders, torso, BOTH ARMS AND HANDS, sleeves,
+			  folds, shading, and everything the character holds or carries (bag, jacket, phone, flowers).
+			  The arms do not swing and the hands stay where they are in cell 1. The torso does not lean, turn or shift
+			  sideways under the head: the same shoulder width, the same waist line, the same place in the cell.
+			  Only the legs and feet move, like a paper doll whose legs are the only moving part.
+			- SKIRTS AND DRESSES: look at what the character of IMAGE 1 wears below the waist and keep it in every cell.
+			  If it is a skirt or a dress, the trousers of IMAGE 2 only tell you where the feet go. Never turn a skirt into trousers
+			  and never split it between the legs: it stays one single piece of cloth with the same length, the same hem height,
+			  the same color and pattern as in IMAGE 1. Only the hem sways a little with the step, and only the parts of the legs
+			  and shoes that are visible below the hem in IMAGE 1 change. With a long skirt almost nothing but the shoes moves.
+			  Long coats and long shirts keep their shape in the same way.
 			- All six cells use EXACTLY the same body proportions as cell 1: the same head size, the same
 			  torso length and width, the same leg length and thickness. Walking poses must not make the
 			  legs shorter or the head bigger. Measured from the top of the hair to the soles, a walking
@@ -55,12 +66,12 @@ public class GeminiSpriteSheetGenerator implements SpriteSheetGenerator {
 			Draw the character of IMAGE 1 in six poses as ONE image: a 3-column by 2-row grid of six
 			equal cells, read left to right, top to bottom, exactly like IMAGE 2.
 			- Cell 1: an exact copy of IMAGE 1 (standing still).
-			- Cells 2 to 6: the same character in the pose of the same cell of IMAGE 2: copy the leg,
-			  foot and arm positions of that gray figure exactly.
+			- Cells 2 to 6: the frozen upper body of cell 1, with the legs and feet placed like the same cell
+			  of IMAGE 2.
 
 			IN EVERY CELL
-			- Everything except the legs, feet and arms comes from IMAGE 1 and stays identical: the same
-			  head, face, expression, hair, head angle, torso, clothes (including the exact pants, skirt
+			- Everything except the legs and feet comes from IMAGE 1 and stays identical: the same
+			  head, face, expression, hair, head angle, torso, arms, hands, clothes (including the exact pants, skirt
 			  and shoes of IMAGE 1), colors, body proportions, pixel style and dark outline.
 			- The same character size in every cell: the head and the body exactly as big as in cell 1,
 			  drawn at the same scale, so that the six cells can be played as an animation without the

@@ -21,6 +21,7 @@ import java.util.List;
  *     머리만 맞추면 키가, 키만 맞추면 머리가 칸마다 달랐다.
  * <li>방향: 칸마다 머리 부분을 "오른쪽 보는 후보(=후보 좌우 반전)" 와 "왼쪽 보는 후보" 에 비교해 가까운 쪽으로 정하고,
  *     왼쪽이면 뒤집는다. AI 가 6칸을 통째로 반전해 그린 적도, 반전하지 않은 적도 있어서 매번 재야 한다.
+ * <li>상체 고정: 걷는 칸의 얼굴·상체는 정지 칸 그림으로 바꾸고 다리만 쓴다 (UpperBodyLock).
  * <li>배치: WALK_LAYOUT 순서로 12칸에 놓는다. 머리 가운데를 칸 가운데에, 발을 칸 바닥에.
  * </ol>
  */
@@ -68,22 +69,39 @@ final class WalkSheetAssembler {
 					: side == FaceDirection.Side.LEFT;
 			if (left) {
 				frames.set(i, mirror(frames.get(i)));
+				cells.set(i, mirror(cells.get(i)));
 			}
+		}
+
+		// 걷는 칸은 상체를 정지 칸 그림으로 고정하고 다리만 쓴다. 이을 수 없으면(옷이 다르게 그려짐) 크기만 맞춘 칸을 그대로 쓴다
+		List<BufferedImage> placed = new ArrayList<>();
+		BufferedImage still = place(frames.get(0), height);
+		placed.add(still);
+		for (int i = 1; i < frames.size(); i++) {
+			BufferedImage locked = UpperBodyLock.apply(still, cells.get(i), (double) height / cells.get(0).getHeight());
+			placed.add(locked != null ? locked : place(frames.get(i), height));
 		}
 
 		BufferedImage sheet = new BufferedImage(CHARACTER_SIZE * SPRITE_COLUMNS, CHARACTER_SIZE * SPRITE_ROWS,
 				BufferedImage.TYPE_INT_ARGB);
 		Graphics2D g = sheet.createGraphics();
 		for (int i = 0; i < WALK_LAYOUT.length; i++) {
-			BufferedImage frame = frames.get(WALK_LAYOUT[i]);
 			int cellX = (i % SPRITE_COLUMNS) * CHARACTER_SIZE;
 			int cellY = (i / SPRITE_COLUMNS) * CHARACTER_SIZE;
-			g.setClip(cellX, cellY, CHARACTER_SIZE, CHARACTER_SIZE); // 다리를 넓게 벌린 칸이 옆 칸으로 넘어가지 않게
-			int[] head = span(frame, (int) Math.round(height * HEAD_PART));
-			g.drawImage(frame, cellX + CHARACTER_SIZE / 2 - head[3], cellY + CHARACTER_SIZE - frame.getHeight(), null);
+			g.drawImage(placed.get(WALK_LAYOUT[i]), cellX, cellY + CHARACTER_SIZE - height, null);
 		}
 		g.dispose();
 		return sheet;
+	}
+
+	/** 칸 폭의 그림에 머리 가운데를 맞춰 놓는다. 다리를 넓게 벌려 칸을 넘는 부분은 잘린다 (옆 칸으로 넘어가지 않게) */
+	private static BufferedImage place(BufferedImage frame, int height) {
+		BufferedImage out = new BufferedImage(CHARACTER_SIZE, height, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = out.createGraphics();
+		int[] head = span(frame, (int) Math.round(height * HEAD_PART));
+		g.drawImage(frame, CHARACTER_SIZE / 2 - head[3], 0, null);
+		g.dispose();
+		return out;
 	}
 
 	/** 머리 폭을 headWidth 로 맞춘 뒤(전체 배율), 목 아래만 세로로 늘리거나 줄여 키를 height 로 */
