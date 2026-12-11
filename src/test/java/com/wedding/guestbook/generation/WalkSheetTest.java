@@ -463,6 +463,42 @@ class WalkSheetTest {
 		}
 	}
 
+	@Test
+	void 베이지색_바지를_손으로_보고_지우지_않는다() throws IOException {
+		// 실제 운영 (2026-12-11, 성현정 님): 뒤쪽 허벅지만 외곽선으로 나뉘어 작은 피부색 조각이 되는 포즈에서, 허벅지를 손으로 보고 지워 세로 줄무늬가 남았다
+		Color beige = new Color(0xC8B080);
+		BufferedImage poses = sameClothesPoses();
+		Graphics2D g = poses.createGraphics();
+		for (int i = 0; i < 6; i++) {
+			int cx = (i % 3) * 320 + 160;
+			int bottom = (i / 3) * 320 + 300;
+			g.setColor(SKIN);
+			g.fillRect(cx - 56, bottom - 128, 12, 72);
+			g.fillRect(cx + 44, bottom - 128, 12, 72);
+			g.setColor(HAIR);
+			g.fillRect(cx - 40, bottom - 64, 80, 64);
+			g.setColor(beige);
+			if (i == 3) {
+				g.fillRect(cx - 34, bottom - 60, 34, 50); // 앞다리
+				g.fillRect(cx + 6, bottom - 60, 28, 20); // 뒤쪽 허벅지: 짧은 조각
+			}
+			else {
+				g.fillRect(cx - 34, bottom - 60, 68, 50);
+			}
+		}
+		g.dispose();
+
+		BufferedImage sheet = read(processor.spriteSheet(png(poses), candidate()));
+
+		for (int i : new int[] { 4, 11 }) { // 4번째 포즈를 쓰는 칸
+			for (int y = CELL - 42; y < CELL - 32; y++) {
+				for (int x = CELL / 2 - 22; x < CELL / 2 - 8; x++) { // 시트는 좌우가 뒤집혀 나온다
+					assertThat(near(new Color(cell(sheet, i).getRGB(x, y)), beige)).as("칸 %d (%d,%d) 허벅지", i, x, y).isTrue();
+				}
+			}
+		}
+	}
+
 	private static boolean skin(int argb) {
 		return (argb >>> 24) > 128 && ((argb >> 16) & 0xFF) > 200 && ((argb >> 8) & 0xFF) > 150;
 	}

@@ -8,6 +8,7 @@ type: Log
 
 ## 2026-12-11
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — `UpperBodyLock`: 정지 칸의 손과 겹치는 것만 손으로 보기. 근거: 운영 하객 1명의 베이지 바지 허벅지가 지워짐.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — 후보 수를 설정 `CANDIDATE_COUNT`(기본 1)로. 근거: 사용자가 2장 고르기는 로컬에서 더 시험하고 걷기 변경만 먼저 배포하기로 함.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — `UpperBodyLock`: 윗옷 밑단까지 정지 칸으로, 손 옆 틈 메우기, 평균 색으로 다른 옷 가리기. 근거: 운영 하객 11명의 실제 걷기 그림.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — 후보 1장 → 2장, 걷기 시트는 상체 고정·다리만(포즈 템플릿과 프롬프트), 치마 유지. 근거: 사용자 요청, 운영 하객 11명의 상체 변화 측정. 걷기 프롬프트는 하객 2명으로 실제 호출해 확인했고, 남은 흔들림은 후처리 `UpperBodyLock`(상체와 손은 정지 칸, 다리만 포즈)으로 없앰.

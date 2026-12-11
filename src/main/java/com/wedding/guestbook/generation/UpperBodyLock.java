@@ -43,6 +43,11 @@ final class UpperBodyLock {
 	private static final double HAND_BOTTOM_ABOVE = 0.84;
 	/** 손의 최대 폭. 이보다 넓은 피부색은 베이지 옷이다 */
 	private static final double HAND_MAX_WIDTH = 0.25;
+	/**
+	 * 포즈의 손은 정지 칸의 손(을 이만큼, 키의 비율로 넓힌 곳)과 절반 이상 겹친다. 아니면 베이지 바지 조각이다 —
+	 * 뒤쪽 허벅지를 손으로 보고 지워 세로 줄무늬가 남은 하객이 있었다 (2026-12-11 운영)
+	 */
+	private static final double HAND_MOVE = 0.005;
 	/** 외곽선 두께 */
 	private static final double OUTLINE = 0.011;
 
@@ -103,7 +108,7 @@ final class UpperBodyLock {
 			return null;
 		}
 		BufferedImage legs = stretchLegs(bestImage, bestX, bestY, torsoBottom, w, h);
-		boolean[][] stillHands = hands(still);
+		boolean[][] stillHands = hands(still, null);
 		int[][] before = premultiplied(legs);
 		eraseHands(legs, stillHands);
 		BufferedImage out = join(still, target, legs);
@@ -208,7 +213,7 @@ final class UpperBodyLock {
 	private static void eraseHands(BufferedImage legs, boolean[][] stillHands) {
 		int w = legs.getWidth();
 		int h = legs.getHeight();
-		boolean[][] hands = hands(legs);
+		boolean[][] hands = hands(legs, grow(stillHands, (int) Math.round(h * HAND_MOVE)));
 		for (int y = 0; y < h; y++) {
 			for (int x = 0; x < w; x++) {
 				hands[y][x] &= !stillHands[y][x];
@@ -289,8 +294,12 @@ final class UpperBodyLock {
 		}
 	}
 
-	/** 맨살 팔과 손이 있는 점 */
-	private static boolean[][] hands(BufferedImage img) {
+	/**
+	 * 맨살 팔과 손이 있는 점
+	 *
+	 * @param near 손이 있을 만한 곳. 덩어리의 절반 이상이 이 안에 있어야 손으로 본다. null 이면 따지지 않는다
+	 */
+	private static boolean[][] hands(BufferedImage img, boolean[][] near) {
 		int w = img.getWidth();
 		int h = img.getHeight();
 		int from = (int) (h * TORSO_FROM); // 목·얼굴과 섞이지 않게 몸통 아래쪽만 본다
@@ -321,7 +330,8 @@ final class UpperBodyLock {
 						}
 					}
 				}
-				if (bottom < h * HAND_BOTTOM_ABOVE && right - left < h * HAND_MAX_WIDTH) {
+				if (bottom < h * HAND_BOTTOM_ABOVE && right - left < h * HAND_MAX_WIDTH
+						&& (near == null || blob.stream().filter(p -> near[p[1]][p[0]]).count() * 2 >= blob.size())) {
 					blob.forEach(p -> hands[p[1]][p[0]] = true);
 				}
 			}
