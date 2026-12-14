@@ -186,7 +186,7 @@ public class CharacterService {
 				.orElseThrow(() -> ApiException.notFound("NO_CHARACTER", "아직 만든 캐릭터가 없어요."));
 	}
 
-	/** 후보를 고르면서 이름과 메시지를 함께 저장 → 걷기 스프라이트시트 생성 대기열에 등록 */
+	/** 후보를 고르면서 이름과 메시지를 함께 저장 (비속어는 하트로 바꿔서, ProfanityFilter) → 걷기 스프라이트시트 생성 대기열에 등록 */
 	@Transactional
 	public void choose(String deviceId, long candidateId, String name, String dialogue) {
 		String validName = text(name, MAX_NAME_LENGTH, "NAME_REQUIRED", "이름을", "이름은");
@@ -197,7 +197,7 @@ public class CharacterService {
 				.orElseThrow(() -> ApiException.badRequest("INVALID_CANDIDATE", "선택한 캐릭터를 찾을 수 없어요."));
 
 		// 조건부 UPDATE: "선택 중" 상태일 때 한 번만 성공한다 (버튼을 연타해도 스프라이트 작업이 하나만 생긴다)
-		int updated = characters.choose(character.getId(), candidate.getImageKey(), validName, validDialogue,
+		int updated = characters.choose(character.getId(), candidate.getImageKey(), ProfanityFilter.mask(validName), ProfanityFilter.mask(validDialogue),
 				CharacterStatus.CHOOSING, CharacterStatus.PENDING_SPRITE, OffsetDateTime.now());
 		if (updated == 0) {
 			throw ApiException.conflict("NOT_CHOOSING", "이미 캐릭터를 골랐어요.");

@@ -307,7 +307,8 @@ class CharacterGenerationProcessorTest {
 
 		chose(0, null);
 		processor.generateSpriteSheet(character.getId());
-		assertThat(character.spriteIssues()).isEmpty(); // 다시 만들어 괜찮아지면 지워진다
+		// 다시 만들어 괜찮아지면 지워진다 (가짜 그림의 다리는 막대라 LEG_POSE 는 늘 걸린다)
+		assertThat(character.spriteIssues()).doesNotContain(com.wedding.guestbook.generation.SheetIssue.CLOTHES_COLOR);
 	}
 
 	@Test

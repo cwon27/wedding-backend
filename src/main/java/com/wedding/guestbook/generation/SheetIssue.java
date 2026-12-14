@@ -7,5 +7,7 @@ public enum SheetIssue {
 	/** 정지 그림에 있던 옷 색이 사라진 칸이 있다 */
 	CLOTHES_COLOR,
 	/** 몸 안쪽에 구멍이 난 칸이 있다 */
-	HOLES
+	HOLES,
+	/** 다리가 정한 걷기 포즈와 많이 다르다 (예: 한쪽 다리만 계속 뒤로 들어 절뚝인다) */
+	LEG_POSE
 }

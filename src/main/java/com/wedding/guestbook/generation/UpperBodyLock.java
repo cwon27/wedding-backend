@@ -3,6 +3,7 @@ package com.wedding.guestbook.generation;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -32,6 +33,8 @@ final class UpperBodyLock {
 	private static final double MAX_TORSO_DIFFERENCE = 120;
 	/** 몸통 띠의 평균 색(R+G+B)이 이보다 다르면 다른 옷으로 본다. 위 값만으로는 "같은 점퍼를 짧게 그린 칸"(102)과 "빨강 옷과 주황 옷"(112)을 가르기 어렵다 */
 	private static final double MAX_COLOR_DIFFERENCE = 60;
+	/** 듬성듬성 훑은 뒤 꼼꼼히 다시 잴 자리의 수 */
+	private static final int ROUGH_KEPT = 5;
 	/** 잇는 선이 한 칸 옆으로 갈 때 위아래로 움직일 수 있는 최대 칸 수와 그 비용 */
 	private static final int SEAM_STEP = 3;
 	private static final double SEAM_STEP_COST = 3;
@@ -73,29 +76,48 @@ final class UpperBodyLock {
 				filled += (target[y][x] >>> 24) > 128 ? 1 : 0;
 			}
 		}
-		if (filled == 0) {
+		if (filled < 9) {
 			return null;
 		}
 
+		// 먼저 듬성듬성(크기 2%, 위치 2px 간격, 점은 3칸마다) 훑어 가까운 곳을 찾고, 그 둘레만 모든 점으로 꼼꼼히 잰다.
+		// 듬성듬성 잰 1등이 진짜 1등이 아닐 수 있어 크기마다 가장 좋은 자리를 남기고 그중 상위 ROUGH_KEPT 개를 다시 잰다.
+		// 모든 경우를 다 재면 시트 한 장에 3초(개발 PC)가 걸려 하객이 그만큼 더 기다렸다
+		List<Fit> roughs = new ArrayList<>();
+		int range = Math.max(4, h / 16);
+		for (int step = -12; step <= 12; step += 2) {
+			int[][] pixels = premultiplied(scaled(pose, scale, step));
+			int center = (w - pixels[0].length) / 2;
+			Fit rough = new Fit(Double.MAX_VALUE, step, 0, 0);
+			for (int dy = -h / 8; dy <= h / 12; dy += 2) {
+				for (int dx = center - range; dx <= center + range; dx += 2) {
+					double d = difference(target, pixels, torsoTop, torsoBottom, dx, dy, 3, filled / 9, rough.difference);
+					if (d < rough.difference) {
+						rough = new Fit(d, step, dx - center, dy);
+					}
+				}
+			}
+			roughs.add(rough);
+		}
+		roughs.sort(Comparator.comparingDouble(Fit::difference));
 		double best = Double.MAX_VALUE;
 		BufferedImage bestImage = null;
 		int bestX = 0;
 		int bestY = 0;
-		for (int step = -12; step <= 12; step++) {
-			double k = scale * (1 + step / 100.0);
-			BufferedImage scaled = ImagePostProcessor.resize(pose, Math.max(1, (int) Math.round(pose.getWidth() * k)),
-					Math.max(1, (int) Math.round(pose.getHeight() * k)));
-			int[][] pixels = premultiplied(scaled);
-			int center = (w - scaled.getWidth()) / 2;
-			int range = Math.max(4, h / 16);
-			for (int dy = -h / 8; dy <= h / 12; dy++) {
-				for (int dx = center - range; dx <= center + range; dx++) {
-					double d = difference(target, pixels, scaled.getWidth(), w, torsoTop, torsoBottom, dx, dy, filled, best);
-					if (d < best) {
-						best = d;
-						bestImage = scaled;
-						bestX = dx;
-						bestY = dy;
+		for (Fit rough : roughs.subList(0, ROUGH_KEPT)) {
+			for (int step = rough.step - 1; step <= rough.step + 1; step++) {
+				BufferedImage scaled = scaled(pose, scale, step);
+				int[][] pixels = premultiplied(scaled);
+				int center = (w - scaled.getWidth()) / 2;
+				for (int dy = rough.dy - 3; dy <= rough.dy + 3; dy++) {
+					for (int dx = center + rough.dx - 3; dx <= center + rough.dx + 3; dx++) {
+						double d = difference(target, pixels, torsoTop, torsoBottom, dx, dy, 1, filled, best);
+						if (d < best) {
+							best = d;
+							bestImage = scaled;
+							bestX = dx;
+							bestY = dy;
+						}
 					}
 				}
 			}
@@ -117,12 +139,25 @@ final class UpperBodyLock {
 		return out;
 	}
 
-	/** 몸통 띠 안의 평균 색 차이. 이미 limit 를 넘으면 그만 잰다 */
-	private static double difference(int[][] target, int[][] pose, int poseWidth, int w, int from, int to, int dx, int dy, int count, double limit) {
+	/** 훑어 찾은 자리: 배율(scale 에서 몇 %), 가운데에서 가로로 벗어난 양, 세로 위치 */
+	private record Fit(double difference, int step, int dx, int dy) {
+	}
+
+	private static BufferedImage scaled(BufferedImage pose, double scale, int step) {
+		double k = scale * (1 + step / 100.0);
+		return ImagePostProcessor.resize(pose, Math.max(1, (int) Math.round(pose.getWidth() * k)),
+				Math.max(1, (int) Math.round(pose.getHeight() * k)));
+	}
+
+	/** 몸통 띠 안의 평균 색 차이. stride 칸마다 한 점만 잰다. 이미 limit 를 넘으면 그만 잰다 */
+	private static double difference(int[][] target, int[][] pose, int from, int to, int dx, int dy, int stride, int count,
+			double limit) {
+		int w = target[0].length;
+		int poseWidth = pose[0].length;
 		long sum = 0;
-		for (int y = from; y < to; y++) {
+		for (int y = from; y < to; y += stride) {
 			int py = y - dy;
-			for (int x = 0; x < w; x++) {
+			for (int x = 0; x < w; x += stride) {
 				int px = x - dx;
 				int other = py < 0 || py >= pose.length || px < 0 || px >= poseWidth ? 0 : pose[py][px];
 				sum += colorDistance(target[y][x], other);

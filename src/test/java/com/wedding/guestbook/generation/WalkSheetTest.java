@@ -321,13 +321,16 @@ class WalkSheetTest {
 	}
 
 	/** 첫 칸은 후보와 같고, 4번 칸만 크기 unit·옷 색 body·구멍이 다른 시트 */
-	private static BufferedImage sheetOf(double unit, Color body, boolean hole) {
+	private static BufferedImage sheetOf(double unit, Color body, boolean hole) throws IOException {
 		BufferedImage sheet = new BufferedImage(CELL * 4, CELL * 3, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D g = sheet.createGraphics();
 		for (int i = 0; i < 12; i++) {
 			person(g, i % 4 * CELL + CELL / 2, (i / 4 + 1) * CELL, i == 4 ? unit : 3, i == 4 ? body : POSE_COLORS[0], false, 16, 4);
 		}
 		g.dispose();
+		for (int i = 0; i < 12; i++) {
+			legs(sheet, i, ImagePostProcessor.WALK_LAYOUT[i]);
+		}
 		if (hole) {
 			for (int y = 0; y < 14; y++) {
 				for (int x = 0; x < 14; x++) {
@@ -336,6 +339,47 @@ class WalkSheetTest {
 			}
 		}
 		return sheet;
+	}
+
+	/** 칸의 다리(아래 42px)를 기준 다리 그림(walk-legs.png)의 pose 번 모양으로 바꾼다. 0(정지)이면 그대로 */
+	private static void legs(BufferedImage sheet, int cell, int pose) throws IOException {
+		if (pose == 0) {
+			return;
+		}
+		BufferedImage ref = ImageIO.read(WalkSheetTest.class.getResource("/generation/walk-legs.png"));
+		Graphics2D g = sheet.createGraphics(); // 골반: 막대 다리와 기준 다리 사이가 비면 구멍으로 보인다
+		g.setColor(HAIR);
+		g.fillRect(cell % 4 * CELL + CELL / 2 - 30, (cell / 4 + 1) * CELL - 48, 60, 6);
+		g.dispose();
+		for (int y = 0; y < ref.getHeight(); y++) {
+			for (int x = 0; x < CELL; x++) {
+				boolean leg = (ref.getRGB((pose - 1) * CELL + x, y) & 0xFF) > 128;
+				sheet.setRGB(cell % 4 * CELL + x, (cell / 4 + 1) * CELL - ref.getHeight() + y, leg ? HAIR.getRGB() : 0);
+			}
+		}
+	}
+
+	@Test
+	void 다리가_정한_포즈와_많이_다르면_알아본다() throws IOException {
+		// 실제 운영 (2026-12-11): AI 가 포즈 그림을 따르지 않고 모든 칸에서 같은 다리만 뒤로 들어, 절뚝이며 걷는 하객이 있었다
+		BufferedImage candidate = new BufferedImage(CELL, CELL, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = candidate.createGraphics();
+		person(g, CELL / 2, CELL, 3, POSE_COLORS[0], true, 16, 4);
+		g.dispose();
+		BufferedImage sheet = sheetOf(3, POSE_COLORS[0], false);
+		assertThat(processor.checkSheet(png(sheet), png(candidate))).doesNotContain(SheetIssue.LEG_POSE);
+
+		for (int i = 1; i < 12; i++) { // 다리를 넓게 벌린 채 굳은 시트
+			g = sheet.createGraphics();
+			g.setComposite(java.awt.AlphaComposite.Clear);
+			g.fillRect(i % 4 * CELL, (i / 4 + 1) * CELL - 42, CELL, 42);
+			g.setComposite(java.awt.AlphaComposite.SrcOver);
+			g.setColor(HAIR);
+			g.fillRect(i % 4 * CELL + 50, (i / 4 + 1) * CELL - 42, 18, 42);
+			g.fillRect(i % 4 * CELL + 118, (i / 4 + 1) * CELL - 42, 18, 42);
+			g.dispose();
+		}
+		assertThat(processor.checkSheet(png(sheet), png(candidate))).containsExactly(SheetIssue.LEG_POSE);
 	}
 
 	/** 옷이 모두 같은 6포즈. 아랫줄은 머리만 8% 크고 몸은 같다 (AI 가 실제로 이렇게 그린다). 다리는 칸마다 벌린 폭이 다르다 */

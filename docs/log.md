@@ -8,6 +8,9 @@ type: Log
 
 ## 2026-12-11
 
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 7·10장 — 이름·메시지의 비속어를 하트로 바꿔 저장 (`ProfanityFilter`). 근거: 사용자 요청.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8장 — `UpperBodyLock` 자리 찾기를 두 단계로 (결과 같고 더 빠름). 근거: 걷는 시트가 오래 걸린다는 사용자 의견.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — 자동 검사에 다리 모양(`LEG_POSE`) 추가, 표시만. 근거: 운영 하객 1명이 절뚝이게 그려짐, 사용자 요청.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — 후보를 1장으로 고정, `CANDIDATE_COUNT` 설정과 2장 고르기 제거. 근거: 사용자 결정.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — `UpperBodyLock`: 정지 칸의 손과 겹치는 것만 손으로 보기. 근거: 운영 하객 1명의 베이지 바지 허벅지가 지워짐.
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 8·10장 — 후보 수를 설정 `CANDIDATE_COUNT`(기본 1)로. 근거: 사용자가 2장 고르기는 로컬에서 더 시험하고 걷기 변경만 먼저 배포하기로 함.

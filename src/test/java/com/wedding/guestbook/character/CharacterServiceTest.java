@@ -181,6 +181,18 @@ class CharacterServiceTest {
 	}
 
 	@Test
+	void 이름과_메시지의_비속어는_하트로_바꿔_저장한다() {
+		GuestCharacter character = existing(CharacterStatus.CHOOSING);
+		when(candidates.findById(7L))
+				.thenReturn(Optional.of(new CharacterCandidate(character.getId(), 0, 0, "characters/x/candidates/0-0.png")));
+		when(characters.choose(any(), anyString(), anyString(), anyString(), any(), any(), any())).thenReturn(1);
+
+		service.choose(DEVICE, 7L, "병신", "씨발 좆같네");
+
+		verify(characters).choose(any(), any(), eq("❤️❤️"), eq("❤️❤️ ❤️같네"), any(), any(), any());
+	}
+
+	@Test
 	void 이름이_비어_있으면_이름을_입력하라고_한다() {
 		assertChooseRejected("   ", "축하해요", "NAME_REQUIRED", "이름을 입력해 주세요.");
 	}
