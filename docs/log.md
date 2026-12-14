@@ -6,6 +6,11 @@ type: Log
 
 <!-- 최신 날짜가 위. 한 줄에 무엇을, 어느 문서에, 근거가 무엇인지. -->
 
+## 2026-12-14
+
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 10장 — GitHub Actions CI (push·PR 마다 `./gradlew test`). 근거: 테스트를 손으로만 돌리던 것, 사용자 요청.
+* **Update**: [ARCHITECTURE](ARCHITECTURE.md) 9·12·13장 — 운영 저장소가 아직 local 이라던 옛 문장을 R2 사용 중으로 바로잡음. 근거: 운영 버킷에 실제로 걷는 시트를 올린 것, 사용자 지적.
+
 ## 2026-12-11
 
 * **Update**: [ARCHITECTURE](ARCHITECTURE.md) 7·10장 — 이름·메시지의 비속어를 하트로 바꿔 저장 (`ProfanityFilter`). 근거: 사용자 요청.

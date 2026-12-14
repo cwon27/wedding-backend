@@ -17,7 +17,7 @@ This file provides guidance to Claude Code when working with code in this reposi
 - 예식 뒤 계획: 5월 1일 정리 후 남은 방명록을 JSON 으로 내보내 프론트에 정적으로 띄우고 백엔드 서버(유료)는 내린다.
 - 새 기능의 본보기: `character/` (Controller → Service → Repository, 조건부 UPDATE, `ApiException`)와
   `generation/` (대기열 + 워커 + 생성기 인터페이스).
-- 저장소: `.env` 의 `STORAGE` (`local` = `./storage` 폴더 | `r2` = Cloudflare R2). 운영은 아직 `local`(Railway 볼륨).
+- 저장소: `.env` 의 `STORAGE` (`local` = `./storage` 폴더 | `r2` = Cloudflare R2). 운영은 `r2`(운영 버킷 + 커스텀 도메인).
 - 구조와 동작 설명: @docs/ARCHITECTURE.md
 
 ## Commands
@@ -35,6 +35,8 @@ export JAVA_HOME="/c/Program Files/Java/jdk-21"
 
 - **`./gradlew test` 가 `UP-TO-DATE` 면 아무것도 돌지 않았다.** 소스가 안 바뀌면 Gradle 이 이전 결과를 재사용한다.
   다시 돌려야 하면 `./gradlew test --rerun`. 통과 여부는 `build/test-results/test/*.xml` 의 tests / failures 개수로 읽는다.
+- **CI**: `.github/workflows/ci.yml` — develop·main 에 push 하거나 PR 을 열면 GitHub 서버가 `./gradlew test` 를 돌린다 (Java 21, 비밀 값·DB 없이).
+  그래서 테스트는 `.env` 나 실제 DB·AI 없이 통과해야 한다. 실패하면 Actions 화면에서 테스트 보고서를 받을 수 있다.
 - `bootRun` 은 첫 연결에서 Flyway 마이그레이션을 적용한다. DB 에 못 붙으면 `ENOTFOUND tenant/user ... not found` 로 죽는데,
   보통 Supabase 무료 프로젝트가 7일 미사용으로 일시정지된 것이다 — 사용자가 대시보드에서 Restore 해야 한다.
 

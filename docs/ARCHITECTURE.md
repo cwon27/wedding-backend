@@ -3,7 +3,7 @@ type: Reference
 title: 구조와 동작 설명 (백엔드)
 description: 계층, 설정, DB 와 Flyway, 기기 구분, 캐릭터 API, 이미지 생성 대기열, 저장소, 테스트, 실행 방법.
 status: stable
-generated: { by: claude-code/opus-5.5, at: 2026-12-11T08:25:01Z }
+generated: { by: claude-code/opus-5.5, at: 2026-12-14T08:11:11Z }
 sources:
   - { id: character, resource: ../src/main/java/com/wedding/guestbook/character/, title: 캐릭터 API · 규칙 }
   - { id: generation, resource: ../src/main/java/com/wedding/guestbook/generation/, title: 대기열 · 워커 · 생성기 · 후처리 }
@@ -820,7 +820,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 **저장소를 바꾸면 예전 파일을 옮겨야 한다**: DB 에는 키만 있고 주소는 지금 저장소가 만든다. `local` 에서 `r2` 로 바꾸면 예전 파일(웨딩 갤러리, 이미 만든 캐릭터)이 R2 에 없어서 깨진다 —
 개발 DB 에서 실제로 예전 테스트 캐릭터가 정원에서 사라졌다 (개발 데이터는 2026-12-07 에 모두 지웠다).
 운영에서 옮길 파일은 웨딩 갤러리 사진 4장뿐이다 (2026-12-07 기준, 하객 캐릭터 0명 — 만들기가 잠겨 있다. 신랑·신부 그림은 프론트 정적 파일이라 저장소와 상관없다).
-그래서 복사 기능을 만들지 않고, R2 로 바꾼 뒤 관리자 화면에서 4장을 지우고 다시 올린다.
+그래서 복사 기능을 만들지 않고, R2 로 바꾼 뒤 관리자 화면에서 4장을 지우고 다시 올리기로 했다. **운영은 지금 R2 를 쓴다** (운영 버킷, 공개 그림은 커스텀 도메인).
 
 **실제 R2 로 확인한 것** (2026-12-07, 개발 버킷, 가짜 생성기): 캐릭터 만들기 → 걷기 시트까지 공개 버킷에 올라가고 공개 주소에서 `image/webp`, `Access-Control-Allow-Origin: http://localhost:5173`, 1년 캐시로 열린다.
 비공개 버킷에는 AI 원본만 남고(원본 사진은 후보가 준비되자 지워짐), 원본 사진 경로는 공개 주소·로컬 `/files` 모두 404. 하객 화면 정원에 R2 그림으로 그려진다.
@@ -875,6 +875,11 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 ./gradlew test
 ```
 
+**CI (`.github/workflows/ci.yml`, 2026-12-14)**: develop·main 에 push 하거나 PR 을 열면 GitHub Actions 가 우분투 + Java 21 로 `./gradlew test` 를 돌린다.
+그 전에는 테스트를 개발 PC 에서 손으로만 돌려서, 빠뜨리면 깨진 코드가 main 으로 가 Railway 에 배포될 수 있었다.
+비밀 값을 넣지 않았다 — 테스트가 가짜 AI·가짜 저장소만 쓰고 DB 에 붙지 않기 때문이다 (`.env` 없는 새 사본에서 통과 확인). 실패하면 테스트 보고서(`build/reports/tests/test`)를 올린다.
+CI 가 Railway 배포를 막지는 않는다 (Railway 는 main 에 push 되면 따로 배포한다) — main 에 합치기 전에 develop 의 CI 결과를 본다.
+
 ---
 
 ## 11. 요청 하나를 끝까지 따라가기
@@ -909,7 +914,7 @@ AI 결과(1024px, 마젠타 배경)를 하객 화면이 쓰는 **192x192, 투명
 | 캐릭터 만들기 (Gemini 후보 1장 + 걷기 6포즈) | develop 에서 개발·테스트 중. 운영 반영 때 Railway 에 `CANDIDATE_GENERATOR=gemini`, `SPRITE_GENERATOR=gemini` 필요. 서버 잠금 `CHARACTER_CREATION` 은 하객에게 열 때만 `open` |
 | 신랑·신부 캐릭터 | 정지 그림 + 대기 애니메이션 시트 (`tools/character-art`). 새로 뽑아 봤지만 지금 그림을 유지하기로 했다 |
 | 관리자 API | 예식 정보, 갤러리, 현황, 캐릭터 삭제 (15장) |
-| 저장소 | `STORAGE=local` (운영 지금: Railway 볼륨) 또는 `r2` (Cloudflare R2, 개발 버킷에서 확인함). 운영 전환은 예전 파일 옮기기와 운영 버킷·커스텀 도메인 준비 후 (9장). 캐릭터 그림은 무손실 WebP |
+| 저장소 | 운영은 `STORAGE=r2` (Cloudflare R2 운영 버킷, 공개 그림은 커스텀 도메인). 로컬은 `local` 또는 개발 버킷 `r2` (9장). 캐릭터 그림은 무손실 WebP |
 | 예식 뒤 | 2027-05-01 정리(`RetentionCleanup`) 후 남은 방명록을 JSON 으로 내보내 프론트에 정적으로 띄우고 백엔드는 내릴 계획 |
 
 **알려진 약점**
@@ -945,7 +950,7 @@ JAVA_HOME="/c/Program Files/Java/jdk-21" ./gradlew bootRun
 - 포트는 Railway 가 `PORT` 환경변수로 정해 준다 → `server.port: ${PORT:8080}` (로컬은 8080).
 - 첫 배포가 빌드 11초 만에 실패했다: Windows 에서 커밋한 `gradlew` 에 실행 권한이 없어서(`100644`) 리눅스 빌드가 `Permission denied`.
   git 에 실행 권한을 주고(`git update-index --chmod=+x gradlew`), `Dockerfile` 에도 `RUN chmod +x gradlew` 를 넣어 다시 빠져도 괜찮게 했다.
-- 운영은 아직 `STORAGE=local` 이라 Railway Volume 을 `/app/storage` 에 붙여야 재배포해도 남는다. R2 로 바꾸면 `STORAGE=r2` 와 `R2_*` 값(운영 버킷)을 Railway 에 넣는다 (9장).
+- 저장소는 R2 다: Railway 에 `STORAGE=r2` 와 `R2_*` 값(운영 버킷)이 들어 있다 (9장). 예전 `local` 시절에는 재배포해도 파일이 남게 Railway Volume 을 `/app/storage` 에 붙였다.
 - 운영 환경변수: `DB_URL`/`DB_USERNAME`/`DB_PASSWORD`(운영 DB), `ADMIN_TOKEN`(개발용과 다른 긴 값), `DEVICE_COOKIE_SECURE=true`, `CORS_ALLOWED_ORIGINS=https://wedding.cwon.dev,https://wedding-admin.cwon.dev` (하객·관리자 화면 둘 다. Vercel rewrite 가 브라우저의 Origin 헤더를 그대로 넘기므로 같은 주소처럼 보여도 Spring 은 CORS 검사를 한다. 빠지면 저장·업로드만 403 "Invalid CORS request").
 
 ## 14. 공부 순서와 확인 질문
